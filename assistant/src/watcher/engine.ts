@@ -283,9 +283,8 @@ export async function runWatchersOnce(
 
       // Store new events with dedup. Every payload is bounded here, before it
       // is serialized, so no provider can write an unbounded row and no
-      // provider has to remember to cap its own fields. The route responses
-      // that hand `payloadJson` back verbatim (`watcher_list`,
-      // `watcher_digest`) are bounded by the same pass.
+      // provider has to remember to cap its own fields. This also bounds the raw
+      // payloads returned by `watcher_digest`.
       let newEvents = 0;
       const newPayloads: Array<Record<string, unknown>> = [];
       for (const item of result.items) {

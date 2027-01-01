@@ -243,39 +243,29 @@ describe("event retries", () => {
     return detail;
   }
 
-  test("the app omits provider configuration from lists and updates", () => {
-    const watcher = createTestWatcher({ config: { filter: "private" } });
-    const headers = { "x-cadet-principal-type": "actor" };
-    const list = handleWatcherList({ headers });
-    if (!Array.isArray(list)) {
-      throw new Error("expected a watcher list");
-    }
-    const entry = list.find(({ id }) => id === watcher.id);
-    expect(entry).toBeDefined();
-    expect(entry).not.toHaveProperty("configJson");
-    const body = { watcher_id: watcher.id, name: "Renamed" };
-    expect(handleWatcherUpdate({ headers, body })).not.toHaveProperty(
-      "configJson",
-    );
-    expect(
-      handleWatcherUpdate({
-        headers: { "x-cadet-principal-type": "local" },
-        body,
-      }),
-    ).toHaveProperty("configJson", watcher.configJson);
-  });
-
-  test("only local callers get raw provider data", () => {
+  test("list, detail and update return summaries for every caller", () => {
     const { watcher } = watcherWithEvent();
-    const detail = (principal: string) =>
-      handleWatcherList({
-        body: { watcher_id: watcher.id },
-        headers: { "x-cadet-principal-type": principal },
+    const body = { watcher_id: watcher.id };
+    for (const principal of ["local", "actor"]) {
+      const headers = { "x-cadet-principal-type": principal };
+      const list = handleWatcherList({ headers });
+      if (!Array.isArray(list)) {
+        throw new Error("expected a watcher list");
+      }
+      const entry = list.find(({ id }) => id === watcher.id);
+      expect(entry).toBeDefined();
+      expect(entry).not.toHaveProperty("configJson");
+      const detail = handleWatcherList({ headers, body });
+      expect(detail).toHaveProperty("watcher", entry);
+      expect(detail).toHaveProperty("events.0.eventType", "issue_created");
+      expect(detail).not.toHaveProperty("events.0.payloadJson");
+      const updated = handleWatcherUpdate({
+        headers,
+        body: { ...body, name: "Renamed" },
       });
-    expect(detail("local")).toHaveProperty("events.0.payloadJson");
-    expect(detail("actor")).not.toHaveProperty("events.0.payloadJson");
-    expect(detail("actor")).not.toHaveProperty("watcher.configJson");
-    expect(detail("actor")).toHaveProperty("events.0.summary", "Flaky CI");
+      expect(updated.name).toBe("Renamed");
+      expect(updated).not.toHaveProperty("configJson");
+    }
   });
 
   test("a failed event waits for its retry time and then comes back", () => {
