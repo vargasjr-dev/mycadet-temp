@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
-import { waitFor as waitForConversationMessageSyncTags } from "../../__tests__/helpers/wait-for.js";
+import { waitFor } from "../../__tests__/helpers/wait-for.js";
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 import type { SyncChangedEvent } from "../../api/events/sync-changed.js";
 import type { AssistantEventEnvelope } from "../../api/index.js";
@@ -54,18 +54,6 @@ import {
   publishDocumentsChanged,
   publishIdentityChanged,
 } from "./resource-sync-events.js";
-import * as daemonNotify from "./worker-daemon-notify.js";
-
-async function waitFor(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + 500;
-  while (Date.now() < deadline) {
-    if (predicate()) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error("Timed out waiting for avatar/identity sync event");
-}
 
 describe("avatar and identity sync events", () => {
   test("notify_avatar_updated emits legacy avatar event and sync tag", async () => {
@@ -175,12 +163,9 @@ async function captureEvents(
   });
   try {
     await action();
-    await waitForConversationMessageSyncTags(
-      () => received.length >= expectedCount,
-      {
-        message: "Timed out waiting for conversation sync tag event",
-      },
-    );
+    await waitFor(() => received.length >= expectedCount, {
+      message: "Timed out waiting for conversation sync tag event",
+    });
     return received;
   } finally {
     subscription.dispose();
@@ -609,9 +594,6 @@ describe("daemon and sidecar publishing", () => {
   beforeEach(async () => {
     await settle();
     _resetStreamStateForTesting();
-    spyOn(daemonNotify, "notifyDaemonDocumentsChanged").mockResolvedValue(
-      undefined,
-    );
   });
   afterEach(() => {
     mock.restore();
@@ -665,6 +647,15 @@ describe("daemon and sidecar publishing", () => {
 
     test.each([
       {
+        name: "a burst of document writes",
+        publish: () => {
+          for (let i = 0; i < 10; i++) {
+            publishDocumentsChanged();
+          }
+        },
+        tags: ["documents:list"],
+      },
+      {
         name: "activation progress",
         publish: publishActivationProgressChanged,
         tags: ["activation:progress"],
@@ -696,6 +687,9 @@ describe("daemon and sidecar publishing", () => {
       ipc.on(EVENTS_PUBLISH_IPC_METHOD, { ok: true });
 
       expect(await captureLocalPublishes(publish)).toEqual([]);
+      await waitFor(() => ipc.calls().length > 0, {
+        message: "Timed out waiting for the worker event",
+      });
       expect(ipc.calls()).toHaveLength(1);
       const [call] = ipc.calls();
       expect(call.method).toBe(EVENTS_PUBLISH_IPC_METHOD);
@@ -710,47 +704,6 @@ describe("daemon and sidecar publishing", () => {
         type: "sync_changed",
         tags,
       });
-    });
-  });
-
-  describe("publishDocumentsChanged in a sidecar worker", () => {
-    test("hands the broadcast to the daemon instead of publishing into a void", async () => {
-      disableStreamSeqStamping();
-
-      const events = await captureLocalPublishes(() => {
-        publishDocumentsChanged();
-      });
-
-      expect(daemonNotify.notifyDaemonDocumentsChanged).toHaveBeenCalledTimes(
-        1,
-      );
-      expect(events).toEqual([]);
-    });
-
-    test("coalesces a burst of worker writes into one hand-off", async () => {
-      disableStreamSeqStamping();
-
-      await captureLocalPublishes(() => {
-        for (let i = 0; i < 10; i++) {
-          publishDocumentsChanged();
-        }
-      });
-
-      expect(daemonNotify.notifyDaemonDocumentsChanged).toHaveBeenCalledTimes(
-        1,
-      );
-    });
-
-    test("publishes on the local hub in the daemon, where subscribers live", async () => {
-      const events = await captureLocalPublishes(() => {
-        publishDocumentsChanged();
-      });
-
-      expect(daemonNotify.notifyDaemonDocumentsChanged).toHaveBeenCalledTimes(
-        0,
-      );
-      expect(events).toHaveLength(1);
-      expect(events[0].message).toMatchObject({ type: "sync_changed" });
     });
   });
 

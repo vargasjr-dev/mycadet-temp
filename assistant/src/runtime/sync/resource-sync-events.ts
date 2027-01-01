@@ -10,10 +10,7 @@ import { getAvatarImagePath } from "../../util/layout.js";
 import { broadcastMessage } from "../assistant-event-hub.js";
 import { isStreamSeqStampingDisabled } from "../assistant-stream-state.js";
 import { publishSyncInvalidation } from "./sync-publisher.js";
-import {
-  notifyDaemonConversationPersisted,
-  notifyDaemonDocumentsChanged,
-} from "./worker-daemon-notify.js";
+import { notifyDaemonConversationPersisted } from "./worker-daemon-notify.js";
 
 /**
  * Derive the initiating client's id from request headers so a sync publish can
@@ -106,15 +103,6 @@ function flushDocumentsChanged(): void {
   documentsPublishOrigin = undefined;
   documentsPublishOriginSeen = false;
 
-  // In a sidecar worker (seq stamping disabled) the local hub has no SSE
-  // subscribers, so a local publish reaches no client and a document edited by
-  // a scheduled or background turn stays invisible. Hand off to the daemon,
-  // which republishes the invalidation where subscribers observe it. Such a
-  // turn has no originating client, so no `originClientId` is forwarded.
-  if (isStreamSeqStampingDisabled()) {
-    void notifyDaemonDocumentsChanged();
-    return;
-  }
   void publishSyncInvalidation([SYNC_TAGS.documentsList], originClientId);
 }
 
