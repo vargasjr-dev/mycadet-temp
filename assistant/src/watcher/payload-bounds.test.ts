@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
  * Tests for the two watcher payload size bounds.
  *
  * `capPayloadForStorage` bounds what is written to `watcher_events.payload_json`
- * (and so what `watcher_list` / `watcher_digest` hand back). `capPayloadForRender`
+ * (and so what `watcher_digest` returns). `capPayloadForRender`
  * bounds what reaches model context, sharing the budget across fields so no
  * single field can crowd the others out.
  */

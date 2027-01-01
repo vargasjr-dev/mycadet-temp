@@ -8,8 +8,8 @@
  *
  * 1. {@link capPayloadForStorage} runs in the engine's Phase 1, before
  *    `JSON.stringify(item.payload)` is written to `watcher_events.payload_json`.
- *    It bounds the stored row, and with it the `watcher_list` / `watcher_digest`
- *    responses that return `payloadJson` verbatim.
+ *    It bounds the stored row, and with it the `watcher_digest`
+ *    response that returns `payloadJson` verbatim.
  * 2. {@link capPayloadForRender} runs in Phase 2, when the stored row is
  *    rendered into the `<external_content>` fence the model reads. It bounds
  *    what reaches model context.

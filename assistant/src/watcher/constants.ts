@@ -45,8 +45,8 @@ export const WATCHER_EVENT_PAYLOAD_MAX_CHARS = 4_000;
  * The render caps above bound what reaches the model, but they run in the
  * engine's Phase 2, after Phase 1 has already written
  * `JSON.stringify(item.payload)` into `watcher_events.payload_json`. So they do
- * not bound the stored row, and they do not bound the `watcher_list` /
- * `watcher_digest` route responses, which return `payloadJson` verbatim. A
+ * not bound the stored row, and they do not bound the `watcher_digest`
+ * response, which returns `payloadJson` verbatim. A
  * field with no ceiling of its own has to be capped by the provider that reads
  * it, per the "cap each such string at the source" rule in `security/AGENTS.md`.
  *

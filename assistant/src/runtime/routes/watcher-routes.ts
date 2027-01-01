@@ -74,6 +74,7 @@ const WatcherSchema = z.object({
 
 const WatcherEventSchema = z.object({
   id: z.string(),
+  eventType: z.string(),
   summary: z.string(),
   disposition: z
     .string()
@@ -94,20 +95,6 @@ const WatcherListResponse = z.union([
   z.array(WatcherSchema),
   z.object({ watcher: WatcherSchema, events: z.array(WatcherEventSchema) }),
 ]);
-
-// Store rows are already typed. The local CLI uses the complete records.
-// For app callers Zod strips fields outside the public schema, including
-// provider configuration, sync cursors and raw event payloads.
-function watcherResponse<T>(
-  headers: RouteHandlerArgs["headers"],
-  appSchema: z.ZodType<T>,
-  records: T,
-): T {
-  if (headers?.["x-cadet-principal-type"] === "local") {
-    return records;
-  }
-  return appSchema.parse(records);
-}
 
 // ── Handlers ──────────────────────────────────────────────────────────
 
@@ -145,7 +132,7 @@ export function handleWatcherCreate({ body = {} }: RouteHandlerArgs) {
   });
 }
 
-export function handleWatcherList({ body = {}, headers }: RouteHandlerArgs) {
+export function handleWatcherList({ body = {} }: RouteHandlerArgs) {
   const { watcher_id: watcherId, enabled_only: enabledOnly } = parseBody(
     WatcherListParams,
     body,
@@ -157,17 +144,13 @@ export function handleWatcherList({ body = {}, headers }: RouteHandlerArgs) {
       throw new NotFoundError(`Watcher not found: ${watcherId}`);
     }
     const events = listWatcherEvents({ watcherId, limit: 10 });
-    return watcherResponse(headers, WatcherListResponse, { watcher, events });
+    return WatcherListResponse.parse({ watcher, events });
   }
 
-  return watcherResponse(
-    headers,
-    WatcherListResponse,
-    listWatchers({ enabledOnly }),
-  );
+  return WatcherListResponse.parse(listWatchers({ enabledOnly }));
 }
 
-export function handleWatcherUpdate({ body = {}, headers }: RouteHandlerArgs) {
+export function handleWatcherUpdate({ body = {} }: RouteHandlerArgs) {
   const {
     watcher_id: watcherId,
     name,
@@ -212,7 +195,7 @@ export function handleWatcherUpdate({ body = {}, headers }: RouteHandlerArgs) {
     throw new NotFoundError(`Watcher not found: ${watcherId}`);
   }
 
-  return watcherResponse(headers, WatcherSchema, watcher);
+  return WatcherSchema.parse(watcher);
 }
 
 export function handleWatcherDelete({ body = {} }: RouteHandlerArgs) {

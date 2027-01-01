@@ -9,6 +9,7 @@
 import type { Command } from "commander";
 
 import { cliIpcCall } from "../../ipc/cli-client.js";
+import type { handleWatcherList } from "../../runtime/routes/watcher-routes.js";
 import { applyCommandHelp, subcommand } from "../lib/cli-command-help.js";
 import { registerCommand } from "../lib/register-command.js";
 import { log } from "../logger.js";
@@ -16,18 +17,7 @@ import { watchersHelp } from "./watchers.help.js";
 
 // -- Types for IPC results ----------------------------------------------------
 
-interface WatcherRecord {
-  id: string;
-  name: string;
-  providerId: string;
-  actionPrompt: string;
-  credentialService: string | null;
-  pollIntervalMs: number;
-  enabled: boolean;
-  configJson: string | null;
-  createdAt: number;
-  updatedAt: number;
-}
+type WatcherRecord = { id: string; name: string };
 
 interface WatcherEvent {
   id: string;
@@ -63,9 +53,10 @@ export function registerWatchersCommand(program: Command): void {
             params.enabled_only = true;
           }
 
-          const result = await cliIpcCall<
-            WatcherRecord[] | { watcher: WatcherRecord; events: WatcherEvent[] }
-          >("watcher_list", { body: params });
+          const result = await cliIpcCall<ReturnType<typeof handleWatcherList>>(
+            "watcher_list",
+            { body: params },
+          );
 
           if (!result.ok) {
             if (opts.json) {
@@ -100,9 +91,6 @@ export function registerWatchersCommand(program: Command): void {
             log.info(`  Enabled:       ${w.enabled}`);
             log.info(`  Poll interval: ${w.pollIntervalMs}ms`);
             log.info(`  Action prompt: ${w.actionPrompt}`);
-            if (w.configJson) {
-              log.info(`  Config:        ${w.configJson}`);
-            }
             if (detail.events.length > 0) {
               log.info(`  Recent events: ${detail.events.length}`);
               for (const e of detail.events) {

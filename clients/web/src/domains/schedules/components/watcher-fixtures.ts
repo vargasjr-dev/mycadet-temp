@@ -23,6 +23,7 @@ export function makeWatcherEvent(
 ): WatcherEvent {
   return {
     id: "event-1",
+    eventType: "new_email",
     summary: "Email from Dana: checkout is down",
     disposition: "silent",
     llmAction: "Processed by LLM",
