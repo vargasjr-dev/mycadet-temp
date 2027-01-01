@@ -178,15 +178,12 @@ export interface AssistantIpcServerOptions {
   watchdogIntervalMs?: number;
 }
 
-const ipcRoutes = routeDefinitionsToIpcMethods(ROUTES);
-const migrationAccess = new Map(
-  ipcRoutes.map((route) => [route.operationId, route.migrationAccess]),
-);
+type IpcMethod = Pick<RouteDefinition, "handler" | "migrationAccess">;
 
 export class AssistantIpcServer {
   private server: Server | null = null;
   private clients = new Set<Socket>();
-  private methods = new Map<string, RouteDefinition["handler"]>();
+  private readonly methods = new Map<string, IpcMethod>();
   private socketPath: string;
   private watchdog: SocketWatchdog;
   /**
@@ -204,17 +201,17 @@ export class AssistantIpcServer {
       { source: resolution.source, path: resolution.path },
       "Assistant IPC socket path resolved",
     );
-    for (const route of ipcRoutes) {
-      this.methods.set(route.operationId, route.handler);
+    for (const route of routeDefinitionsToIpcMethods(ROUTES)) {
+      this.methods.set(route.operationId, route);
     }
 
     // Gateway→assistant DB proxy — one-time gateway data migrations only,
     // never runtime features (see ipc/routes/db-proxy.ts; allowlist-guarded).
     // This is the ONLY route defined directly here; all other routes go in
     // ROUTES.
-    this.methods.set("db_proxy", (params) =>
-      handleDbProxy(dbProxyParamsSchema.parse(params)),
-    );
+    this.methods.set("db_proxy", {
+      handler: (params) => handleDbProxy(dbProxyParamsSchema.parse(params)),
+    });
 
     // IPC-only method maps — gateway-facing and other-process transports (see
     // each map's route file in ipc/routes/ for its contract). No HTTP surface;
@@ -231,16 +228,19 @@ export class AssistantIpcServer {
       EVENTS_IPC_METHODS,
     ]) {
       for (const [operationId, handler] of Object.entries(methodMap)) {
-        this.methods.set(operationId, handler);
+        this.methods.set(operationId, { handler });
       }
     }
 
-    this.methods.set("$cancel", (params) => {
-      const targetId = "targetId" in params ? params.targetId : undefined;
-      if (typeof targetId === "string" && targetId) {
-        this.abortControllers.get(targetId)?.abort();
-      }
-      return null;
+    this.methods.set("$cancel", {
+      migrationAccess: "always",
+      handler: (params) => {
+        const targetId = "targetId" in params ? params.targetId : undefined;
+        if (typeof targetId === "string" && targetId) {
+          this.abortControllers.get(targetId)?.abort();
+        }
+        return null;
+      },
     });
 
     this.watchdog = new SocketWatchdog({
@@ -384,8 +384,8 @@ export class AssistantIpcServer {
       return;
     }
 
-    const handler = this.methods.get(req.method);
-    if (!handler) {
+    const method = this.methods.get(req.method);
+    if (!method) {
       this.sendResponse(socket, reader, {
         id: req.id,
         error: `Unknown method: ${req.method}`,
@@ -397,7 +397,11 @@ export class AssistantIpcServer {
     // asynchronously during startup, so the IPC server can be answering before
     // the schema exists; dispatching a handler that calls getDb()/getSqlite()
     // would hit a "no such table" error.
-    const readinessGate = buildReadinessGateResponse(req.method, req.id);
+    const readinessGate = buildReadinessGateResponse(
+      req.method,
+      req.id,
+      method.migrationAccess,
+    );
     if (readinessGate) {
       this.sendResponse(socket, reader, readinessGate);
       return;
@@ -433,7 +437,7 @@ export class AssistantIpcServer {
         ...(binary && { rawBody: binary }),
         ...(abortController && { abortSignal: abortController.signal }),
       };
-      const result = handler(handlerArgs);
+      const result = method.handler(handlerArgs);
 
       if (result instanceof Promise) {
         result
@@ -720,6 +724,7 @@ export function planIpcResult(
 export function buildReadinessGateResponse(
   method: string,
   id: string,
+  migrationAccess: IpcMethod["migrationAccess"],
 ): IpcResponse | null {
   if (isShuttingDown() && method !== "$cancel") {
     return {
@@ -729,11 +734,7 @@ export function buildReadinessGateResponse(
       error: "Assistant is shutting down",
     };
   }
-  // `$cancel` only aborts an in-flight request and never reads the DB.
-  if (
-    method === "$cancel" ||
-    isDbMigrationGateBypassed(migrationAccess.get(method))
-  ) {
+  if (isDbMigrationGateBypassed(migrationAccess)) {
     return null;
   }
   const readiness = getDbMigrationReport();

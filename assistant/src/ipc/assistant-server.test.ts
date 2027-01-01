@@ -212,11 +212,16 @@ describe("AssistantIpcServer result classification", () => {
  * gate covered by src/daemon/daemon-readiness.test.ts.
  */
 
-function gate(method: string): IpcResponse | null {
-  return buildReadinessGateResponse(method, "req-1");
-}
-
 describe("AssistantIpcServer DB migration readiness gate", () => {
+  const server = new AssistantIpcServer();
+  function gate(method: string): IpcResponse | null {
+    return buildReadinessGateResponse(
+      method,
+      "req-1",
+      server["methods"].get(method)?.migrationAccess,
+    );
+  }
+
   afterEach(() => {
     resetReadinessForTest();
   });
@@ -389,14 +394,16 @@ for (const cancelOnDisconnect of [true, false]) {
     const completed = Promise.withResolvers<void>();
     let signal: AbortSignal | undefined;
     let actions = 0;
-    methods.set("test_browser_setup", async (args) => {
-      signal = args.abortSignal;
-      await setup.promise;
-      if (!signal?.aborted) {
-        actions++;
-      }
-      completed.resolve();
-      return { ok: true };
+    methods.set("test_browser_setup", {
+      handler: async (args) => {
+        signal = args.abortSignal;
+        await setup.promise;
+        if (!signal?.aborted) {
+          actions++;
+        }
+        completed.resolve();
+        return { ok: true };
+      },
     });
     await server.start();
     try {

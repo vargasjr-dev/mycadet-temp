@@ -114,7 +114,7 @@ async function startServer(): Promise<void> {
     CANCEL_FIXTURE_ROUTE,
     SLOW_STREAM_FIXTURE_ROUTE,
   ]) {
-    server["methods"].set(route.operationId, route.handler);
+    server["methods"].set(route.operationId, route);
   }
   await server.start();
   await new Promise((r) => setTimeout(r, 50));

@@ -1,36 +1,28 @@
 import { tokenMayReachRoute } from "@mycadet/gateway-client";
 
-import { isDbMigrationGateBypassed } from "../daemon/daemon-readiness.js";
 import { mapGatewayIpcConnectError } from "../ipc/gateway-ipc-errors.js";
 import { ConfigError, ProviderNotConfiguredError } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
 import { isObjectRecord } from "../util/object.js";
-import {
-  authenticateRequest,
-  buildAuthContextFromForwardedIdentity,
-} from "./auth/middleware.js";
 import { requireBoundGuardian } from "./auth/require-bound-guardian.js";
 import { enforcePolicy, type RoutePolicy } from "./auth/route-policy.js";
 import type { AuthContext } from "./auth/types.js";
 import { httpError } from "./http-errors.js";
 import type { HttpContext, RouteMatch } from "./http-types.js";
-import {
-  isPrivateNetworkOrigin,
-  isPrivateNetworkPeer,
-} from "./middleware/auth.js";
+import { withAuthentication } from "./middleware/auth.js";
 import {
   composeMiddleware,
   type HttpHandler,
   type HttpMiddleware,
 } from "./middleware/compose.js";
+import { withDatabaseReadiness } from "./middleware/database-readiness.js";
 import { withRequestLogging } from "./middleware/request-logger.js";
 import { RouteError } from "./routes/errors.js";
-import { dbMigrationUnavailableResponse } from "./routes/identity-routes.js";
 import { ROUTES } from "./routes/index.js";
 import {
   type BaseRouteDefinition,
-  type HttpRouteDefinition,
   IDENTITY_HEADERS,
+  type RouteDefinition,
   RouteResponse,
 } from "./routes/types.js";
 import { ROUTES as WEBSOCKET_ROUTES } from "./routes/websocket-routes.js";
@@ -43,9 +35,9 @@ const UUID_PATTERN =
 
 // Only parameterized paths need a regex. Keep matching in declaration order
 // so a literal path and a wildcard retain their existing precedence.
-const patterns = new WeakMap<HttpRouteDefinition, RegExp>();
+const patterns = new WeakMap<RouteDefinition, RegExp>();
 
-function pathPattern(route: HttpRouteDefinition): RegExp {
+function pathPattern(route: RouteDefinition): RegExp {
   const cached = patterns.get(route);
   if (cached) {
     return cached;
@@ -112,29 +104,23 @@ export function matchRoute(req: Request): RouteMatch {
   return null;
 }
 
-const middleware: readonly HttpMiddleware[] = [withRequestLogging];
+const middleware: readonly HttpMiddleware[] = [
+  withRequestLogging,
+  withDatabaseReadiness,
+  withAuthentication,
+];
 
-const handleRoute: HttpHandler = async ({ match, req, server }) => {
-  if (!isDbMigrationGateBypassed(match?.route.migrationAccess)) {
-    const unavailable = dbMigrationUnavailableResponse();
-    if (unavailable) {
-      return unavailable;
-    }
+const handleRoute: HttpHandler = async ({
+  match,
+  req,
+  server,
+  authContext,
+}) => {
+  if (!match) {
+    return httpError("NOT_FOUND", "Not found", 404);
   }
-
   const url = new URL(req.url);
-  if (match && "upgrade" in match) {
-    if (!isPrivateNetworkPeer(server, req) || !isPrivateNetworkOrigin(req)) {
-      return httpError(
-        "FORBIDDEN",
-        `Direct ${match.route.label} access disabled: only private network peers allowed`,
-        403,
-      );
-    }
-    const forwarded = buildAuthContextFromForwardedIdentity(req.headers);
-    if (!forwarded.ok || forwarded.context.principalType !== "svc_gateway") {
-      return httpError("UNAUTHORIZED", "Unauthorized", 401);
-    }
+  if ("upgrade" in match) {
     const data = match.route.parse(url.searchParams);
     if (data instanceof Response) {
       return data;
@@ -146,19 +132,7 @@ const handleRoute: HttpHandler = async ({ match, req, server }) => {
     return undefined;
   }
 
-  const isPublic = match?.route.isPublic && !url.pathname.endsWith("/");
-  const auth = isPublic ? null : authenticateRequest(req);
-  if (auth && !auth.ok) {
-    return auth.response;
-  }
-  if (!match) {
-    return httpError("NOT_FOUND", "Not found", 404);
-  }
   const { route, captures } = match;
-  const authContext = auth?.context;
-  if (!authContext && (route.policy || route.requireGuardian)) {
-    return httpError("UNAUTHORIZED", "Missing identity headers", 401);
-  }
   if (authContext) {
     const trustDenied = await enforceTrustClass(
       route.endpoint,
