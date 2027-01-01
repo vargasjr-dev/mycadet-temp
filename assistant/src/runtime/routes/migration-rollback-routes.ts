@@ -162,6 +162,7 @@ async function handleRollbackMigrations({ body = {} }: RouteHandlerArgs) {
 export const ROUTES: RouteDefinition[] = [
   {
     operationId: "admin_rollbackmigrations_post",
+    migrationAccess: "failed",
     endpoint: "admin/rollback-migrations",
     method: "POST",
     policy: {

@@ -13,7 +13,7 @@ import { requireBoundGuardian } from "./auth/require-bound-guardian.js";
 import { enforcePolicy, type RoutePolicy } from "./auth/route-policy.js";
 import type { AuthContext } from "./auth/types.js";
 import { httpError } from "./http-errors.js";
-import type { HttpContext, HttpMatch, RouteMatch } from "./http-types.js";
+import type { HttpContext, RouteMatch } from "./http-types.js";
 import {
   isPrivateNetworkOrigin,
   isPrivateNetworkPeer,
@@ -28,8 +28,9 @@ import { RouteError } from "./routes/errors.js";
 import { dbMigrationUnavailableResponse } from "./routes/identity-routes.js";
 import { ROUTES } from "./routes/index.js";
 import {
+  type BaseRouteDefinition,
+  type HttpRouteDefinition,
   IDENTITY_HEADERS,
-  type RouteDefinition,
   RouteResponse,
 } from "./routes/types.js";
 import { ROUTES as WEBSOCKET_ROUTES } from "./routes/websocket-routes.js";
@@ -42,9 +43,9 @@ const UUID_PATTERN =
 
 // Only parameterized paths need a regex. Keep matching in declaration order
 // so a literal path and a wildcard retain their existing precedence.
-const patterns = new WeakMap<RouteDefinition, RegExp>();
+const patterns = new WeakMap<HttpRouteDefinition, RegExp>();
 
-function pathPattern(route: RouteDefinition): RegExp {
+function pathPattern(route: HttpRouteDefinition): RegExp {
   const cached = patterns.get(route);
   if (cached) {
     return cached;
@@ -72,33 +73,31 @@ function pathPattern(route: RouteDefinition): RegExp {
   return pattern;
 }
 
-export function matchRoute(method: string, endpoint: string): RouteMatch | null;
-export function matchRoute(
-  method: string,
-  endpoint: string,
-  websocket: boolean,
-): HttpMatch;
-export function matchRoute(
-  method: string,
-  pathname: string,
-  websocket = false,
-): HttpMatch {
+export function matchRoute(req: Request): RouteMatch {
+  const { method } = req;
+  const { pathname } = new URL(req.url);
+  // Strip at most one optional prefix. Root probes match only their exact path.
   const endpoint = pathname.replace(/^\/(?:v1\/)?/, "");
-  // Upgrade paths take precedence over GET patterns such as calls/:callSessionId.
-  if (websocket && method === "GET") {
-    const upgrade = WEBSOCKET_ROUTES.find(
-      (route) => route.endpoint === endpoint,
+  const targetFor = (route: BaseRouteDefinition, relative: string) =>
+    route.endpoint.startsWith("/") ? pathname : relative;
+
+  if (
+    method === "GET" &&
+    req.headers.get("upgrade")?.toLowerCase() === "websocket"
+  ) {
+    const route = WEBSOCKET_ROUTES.find(
+      (candidate) => candidate.endpoint === targetFor(candidate, endpoint),
     );
-    if (upgrade) {
-      return { upgrade };
+    if (route) {
+      return { route, upgrade: true };
     }
   }
-  const path = endpoint.replace(/\/$/, "");
+  const apiPath = endpoint.replace(/\/$/, "");
   for (const route of ROUTES) {
     if (route.method !== method) {
       continue;
     }
-    const target = route.endpoint.startsWith("/") ? pathname : path;
+    const target = targetFor(route, apiPath);
     if (!route.endpoint.includes(":")) {
       if (route.endpoint === target) {
         return { route, captures: {} };
@@ -115,25 +114,20 @@ export function matchRoute(
 
 const middleware: readonly HttpMiddleware[] = [withRequestLogging];
 
-const handleRoute: HttpHandler = async ({ match, req, url, server }) => {
-  const path = url.pathname;
-  const versioned = path.startsWith("/v1/");
-  const rootRoute = match && "route" in match && match.route.endpoint === path;
-  const operation = versioned
-    ? path.slice("/v1/".length).replace(/\/$/, "")
-    : path;
-  if ((!versioned && !rootRoute) || !isDbMigrationGateBypassed(operation)) {
+const handleRoute: HttpHandler = async ({ match, req, server }) => {
+  if (!isDbMigrationGateBypassed(match?.route.migrationAccess)) {
     const unavailable = dbMigrationUnavailableResponse();
     if (unavailable) {
       return unavailable;
     }
   }
 
+  const url = new URL(req.url);
   if (match && "upgrade" in match) {
     if (!isPrivateNetworkPeer(server, req) || !isPrivateNetworkOrigin(req)) {
       return httpError(
         "FORBIDDEN",
-        `Direct ${match.upgrade.label} access disabled: only private network peers allowed`,
+        `Direct ${match.route.label} access disabled: only private network peers allowed`,
         403,
       );
     }
@@ -141,7 +135,7 @@ const handleRoute: HttpHandler = async ({ match, req, url, server }) => {
     if (!forwarded.ok || forwarded.context.principalType !== "svc_gateway") {
       return httpError("UNAUTHORIZED", "Unauthorized", 401);
     }
-    const data = match.upgrade.parse(url.searchParams);
+    const data = match.route.parse(url.searchParams);
     if (data instanceof Response) {
       return data;
     }
@@ -152,9 +146,7 @@ const handleRoute: HttpHandler = async ({ match, req, url, server }) => {
     return undefined;
   }
 
-  // Only the canonical path can skip forwarded identity checks.
-  const isPublic =
-    match?.route.isPublic && (rootRoute || (versioned && !path.endsWith("/")));
+  const isPublic = match?.route.isPublic && !url.pathname.endsWith("/");
   const auth = isPublic ? null : authenticateRequest(req);
   if (auth && !auth.ok) {
     return auth.response;
@@ -327,10 +319,8 @@ export async function dispatchRoute(
   req: Request,
   server: HttpContext["server"],
 ) {
-  const url = new URL(req.url);
-  const websocket = req.headers.get("upgrade")?.toLowerCase() === "websocket";
-  const match = matchRoute(req.method, url.pathname, websocket);
-  return dispatchMatchedRoute({ req, url, server, match });
+  const match = matchRoute(req);
+  return dispatchMatchedRoute({ req, server, match });
 }
 
 async function enforceTrustClass(

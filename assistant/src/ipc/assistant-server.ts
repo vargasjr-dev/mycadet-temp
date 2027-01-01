@@ -178,6 +178,11 @@ export interface AssistantIpcServerOptions {
   watchdogIntervalMs?: number;
 }
 
+const ipcRoutes = routeDefinitionsToIpcMethods(ROUTES);
+const migrationAccess = new Map(
+  ipcRoutes.map((route) => [route.operationId, route.migrationAccess]),
+);
+
 export class AssistantIpcServer {
   private server: Server | null = null;
   private clients = new Set<Socket>();
@@ -199,7 +204,7 @@ export class AssistantIpcServer {
       { source: resolution.source, path: resolution.path },
       "Assistant IPC socket path resolved",
     );
-    for (const route of routeDefinitionsToIpcMethods(ROUTES)) {
+    for (const route of ipcRoutes) {
       this.methods.set(route.operationId, route.handler);
     }
 
@@ -725,7 +730,10 @@ export function buildReadinessGateResponse(
     };
   }
   // `$cancel` only aborts an in-flight request and never reads the DB.
-  if (method === "$cancel" || isDbMigrationGateBypassed(method)) {
+  if (
+    method === "$cancel" ||
+    isDbMigrationGateBypassed(migrationAccess.get(method))
+  ) {
     return null;
   }
   const readiness = getDbMigrationReport();

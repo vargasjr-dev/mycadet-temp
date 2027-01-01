@@ -28,55 +28,13 @@ export type DbMigrationReadiness =
 
 let dbMigrationReadiness: DbMigrationReadiness = { state: "not_started" };
 
-/**
- * Operations that must stay answerable while DB migrations are not ready:
- * health/liveness probes and in-memory diagnostics that never touch the ORM.
- *
- * Single source of truth for both transports' migration gates — the HTTP gate
- * (`runtime/http-router.ts`) uses it directly as its exempt endpoint set, and
- * the IPC gate (`ipc/assistant-server.ts`) derives its exempt method set from
- * it (adding the DB-free `$cancel` control method). `health`/`healthz` must
- * remain exempt so the gateway can poll them to observe when migrations
- * finish (see gateway/src/post-assistant-ready.ts). `debug/database` is the
- * in-memory failed-migration report (HTTP path and IPC operationId); it must
- * stay reachable while `/readyz` is red so operators can see which steps
- * threw.
- */
-export const DB_MIGRATION_READINESS_EXEMPT_OPERATIONS: ReadonlySet<string> =
-  new Set([
-    "/healthz",
-    "/readyz",
-    "health",
-    "healthz",
-    "ps",
-    "debug/database",
-    "debug_database",
-  ]);
+export type MigrationAccess = "always" | "failed";
 
-/**
- * The migration-repair surface: operations additionally allowed while DB
- * migrations are in the terminal FAILED state — and only then, never while
- * they are still running. Rollback repairs a failed migration without racing
- * an active migration runner. Contains both the HTTP endpoint form and the IPC operationId
- * form of each route. Bypasses only the migration gate — route policies
- * (gateway-principal scopes, guardian auth) still apply.
- */
-export const DB_MIGRATION_FAILED_STATE_EXEMPT_OPERATIONS: ReadonlySet<string> =
-  new Set(["admin/rollback-migrations", "admin_rollbackmigrations_post"]);
-
-/**
- * Whether an operation may proceed despite unready DB migrations: always for
- * the probe/diagnostic exempt set, and additionally for the migration-repair
- * surface when migrations have terminally failed.
- */
-export function isDbMigrationGateBypassed(operation: string): boolean {
-  if (DB_MIGRATION_READINESS_EXEMPT_OPERATIONS.has(operation)) {
-    return true;
-  }
-  if (dbMigrationReadiness.state !== "failed") {
-    return false;
-  }
-  return DB_MIGRATION_FAILED_STATE_EXEMPT_OPERATIONS.has(operation);
+export function isDbMigrationGateBypassed(access?: MigrationAccess): boolean {
+  return (
+    access === "always" ||
+    (access === "failed" && dbMigrationReadiness.state === "failed")
+  );
 }
 
 // Workspace migrations also run after a database migration failure.

@@ -144,6 +144,7 @@ async function getProcessStatus() {
 export const ROUTES: RouteDefinition[] = [
   {
     operationId: "ps",
+    migrationAccess: "always",
     endpoint: "ps",
     method: "GET",
     policy: {

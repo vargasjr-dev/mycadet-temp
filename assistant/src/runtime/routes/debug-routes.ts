@@ -172,6 +172,7 @@ export const ROUTES: RouteDefinition[] = [
   },
   {
     operationId: "debug_database",
+    migrationAccess: "always",
     endpoint: "debug/database",
     method: "GET",
     policy: {

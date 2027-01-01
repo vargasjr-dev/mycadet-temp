@@ -1,6 +1,7 @@
 import type { MediaStreamCallSession } from "../../calls/media-stream-server.js";
 import type { DesktopStreamBridge } from "../../desktop/desktop-stream-bridge.js";
 import type { SttStreamSession } from "../../stt/stt-stream-session.js";
+import type { BaseRouteDefinition } from "./types.js";
 
 interface MediaStreamWebSocketData {
   wsType: "media-stream";
@@ -33,14 +34,14 @@ export type AllWebSocketData =
   | LiveVoiceWebSocketData
   | DesktopStreamWebSocketData;
 
-export interface WebSocketRoute {
-  endpoint: string;
+export interface WebSocketRouteDefinition extends BaseRouteDefinition {
   label: string;
   parse: (query: URLSearchParams) => AllWebSocketData | Response;
 }
 
-export const ROUTES: WebSocketRoute[] = [
+export const ROUTES: WebSocketRouteDefinition[] = [
   {
+    operationId: "calls_media_stream",
     endpoint: "calls/media-stream",
     label: "media-stream",
     parse: (query) => {
@@ -55,6 +56,7 @@ export const ROUTES: WebSocketRoute[] = [
     },
   },
   {
+    operationId: "stt_stream",
     endpoint: "stt/stream",
     label: "STT stream",
     parse: (query) => {
@@ -78,6 +80,7 @@ export const ROUTES: WebSocketRoute[] = [
     },
   },
   {
+    operationId: "live_voice",
     endpoint: "live-voice",
     label: "live voice",
     parse: (query) => {
@@ -89,6 +92,7 @@ export const ROUTES: WebSocketRoute[] = [
     },
   },
   {
+    operationId: "desktop_stream",
     endpoint: "desktop/stream",
     label: "desktop stream",
     parse: () => ({ wsType: "desktop-stream" }),

@@ -17,23 +17,25 @@ import type { SupportedLocale } from "../i18n/index.js";
 // Re-export so route modules (background-dispatch, etc.) can pull the type
 // from the runtime barrel without reaching into daemon internals.
 import type { AssistantEventHub } from "./assistant-event-hub.js";
-import type { RouteDefinition } from "./routes/types.js";
+import type { HttpRouteDefinition } from "./routes/types.js";
 import type {
   AllWebSocketData,
-  WebSocketRoute,
+  WebSocketRouteDefinition,
 } from "./routes/websocket-routes.js";
 
-export type RouteMatch = {
-  route: RouteDefinition;
+export type HttpMatch = {
+  route: HttpRouteDefinition;
   captures: Record<string, string>;
 };
-export type HttpMatch = RouteMatch | { upgrade: WebSocketRoute } | null;
+export type RouteMatch =
+  | HttpMatch
+  | { route: WebSocketRouteDefinition; upgrade: true }
+  | null;
 
 export interface HttpContext {
   req: Request;
-  url: URL;
   server: Pick<Server<AllWebSocketData>, "requestIP" | "upgrade">;
-  match: HttpMatch;
+  match: RouteMatch;
 }
 
 // ---------------------------------------------------------------------------

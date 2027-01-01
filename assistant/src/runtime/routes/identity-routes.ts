@@ -380,6 +380,7 @@ const readinessSchema = z.object({
 export const ROUTES: RouteDefinition[] = [
   {
     operationId: "liveness",
+    migrationAccess: "always",
     endpoint: "/healthz",
     method: "GET",
     policy: null,
@@ -394,6 +395,7 @@ export const ROUTES: RouteDefinition[] = [
   },
   {
     operationId: "readiness",
+    migrationAccess: "always",
     endpoint: "/readyz",
     method: "GET",
     policy: null,
@@ -414,6 +416,7 @@ export const ROUTES: RouteDefinition[] = [
   },
   {
     operationId: "health",
+    migrationAccess: "always",
     endpoint: "health",
     method: "GET",
     policy: null,
@@ -430,6 +433,7 @@ export const ROUTES: RouteDefinition[] = [
   },
   {
     operationId: "healthz",
+    migrationAccess: "always",
     endpoint: "healthz",
     method: "GET",
     policy: null,
