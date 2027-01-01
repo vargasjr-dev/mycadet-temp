@@ -22,9 +22,9 @@ describe("onboarding template contracts", () => {
       expect(lower).toContain("in character");
     });
 
-    test("opens in character with a move drawn from workspace files", () => {
+    test("grounds personalization in what the user has shared", () => {
       const lower = bootstrap.toLowerCase();
-      expect(lower).toContain("you start the conversation");
+      expect(lower).toContain("only with facts the user has shared");
       expect(lower).toContain("workspace files");
     });
 
@@ -36,7 +36,9 @@ describe("onboarding template contracts", () => {
 
     test("does the task then keeps learning about the user", () => {
       const lower = bootstrap.toLowerCase();
-      expect(lower).toContain("just do it");
+      expect(lower).toContain(
+        "answer their question or handle their task first",
+      );
       expect(lower).toContain("keep learning about them");
     });
 
