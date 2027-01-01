@@ -268,7 +268,7 @@ describe("storeAcpClaudeToken", () => {
     // offered, and completing Connect repairs the policy so the retry after
     // a successful sign-in succeeds. The per-shape repair details are covered
     // by the repairAcpSpawnPolicy suite in spawn-policy.test.ts.
-    upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
+    await upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
       allowedTools: [ACP_SPAWN_TOOL],
       allowedDomains: ["api.anthropic.com"],
     });
@@ -323,7 +323,9 @@ describe("hasAcpClaudeToken", () => {
   test("reports true for metadata with an empty allowedTools (the spawn would grant acp_spawn)", async () => {
     // One allow-state case: the full policy matrix is guarded by the parity
     // suite in prepare-agent-env.test.ts and the tool-policy unit tests.
-    upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, { allowedTools: [] });
+    await upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
+      allowedTools: [],
+    });
     vault.set(ACCESS_KEY, "sk-ant-oat-token");
 
     expect(await hasAcpClaudeToken()).toBe(true);
@@ -334,7 +336,7 @@ describe("hasAcpClaudeToken", () => {
     // to browser fills, so every spawn read is denied. The status check has to
     // see that too, otherwise the Connect card self-dismisses while acp_spawn
     // keeps failing with the missing-token marker.
-    upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
+    await upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
       allowedTools: [ACP_SPAWN_TOOL],
       allowedDomains: ["api.anthropic.com"],
     });
@@ -344,7 +346,9 @@ describe("hasAcpClaudeToken", () => {
   });
 
   test("writes nothing to the metadata store (the status route is a GET)", async () => {
-    upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, { allowedTools: [] });
+    await upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
+      allowedTools: [],
+    });
     vault.set(ACCESS_KEY, "sk-ant-oat-token");
     const before = oauthMetadata();
 
@@ -402,7 +406,7 @@ describe("hasAcpClaudeToken", () => {
 
 describe("persistRefreshedAcpClaudeTokens", () => {
   test("writes a rotated refresh token and new expiry without touching policy", async () => {
-    upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
+    await upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
       allowedTools: ["some_other_tool"],
     });
     vault.set(ACCESS_KEY, "sk-ant-oat-current");
@@ -547,12 +551,12 @@ describe("forgetAcpClaudeRenewalStateIfUnbound", () => {
 });
 
 describe("storeAcpClaudeToken: retiring the card registry", () => {
-  test("clears the registry after the policy repair, not before it", () => {
+  test("clears the registry after the policy repair, not before it", async () => {
     // The write happens first and the policy repair second, so at the moment
     // the credential seam asks, a token whose `acp_spawn` read is denied is
     // not usable and nothing is retired. The repair on the next line is what
     // makes it usable, so the notification has to run again after it.
-    upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
+    await upsertCredentialMetadata(ACP_SERVICE, OAUTH_FIELD, {
       allowedTools: ["some_other_tool"],
       allowedDomains: [],
     });

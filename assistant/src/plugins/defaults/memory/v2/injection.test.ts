@@ -47,18 +47,11 @@ import assert from "node:assert/strict";
  * The activation-store uses an in-memory SQLite database so writes are
  * real but contained.
  *
- * Tests use a temp workspace (mkdtemp) and never touch `~/.cadet/`. Sample
+ * The preload supplies a fresh workspace for each test. Sample
  * page content uses generic placeholders (Alice, Bob, etc.) per the cross-
  * cutting safety rules.
  */
-import {
-  mkdirSync,
-  mkdtempSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import {
@@ -156,14 +149,9 @@ function rejectActivationWrites() {
 // Workspace + DB setup
 // ---------------------------------------------------------------------------
 
-let tmpWorkspace: string;
-let previousWorkspaceEnv: string | undefined;
+const tmpWorkspace = process.env.CADET_WORKSPACE_DIR!;
 
 beforeAll(() => {
-  tmpWorkspace = mkdtempSync(join(tmpdir(), "memory-v2-injection-test-"));
-  previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-  process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
-
   // Seed the v2 directory layout the migration would normally create.
   mkdirSync(join(tmpWorkspace, "memory", "concepts"), { recursive: true });
   // Three concept pages with generic, placeholder bodies. Outgoing edges
@@ -223,12 +211,6 @@ afterAll(() => {
   // Drop this file's in-memory memory-DB install so later test files reopen
   // the connection from their own (restored) workspace path.
   clearStoredDb("memory");
-  if (previousWorkspaceEnv === undefined) {
-    delete process.env.CADET_WORKSPACE_DIR;
-  } else {
-    process.env.CADET_WORKSPACE_DIR = previousWorkspaceEnv;
-  }
-  rmSync(tmpWorkspace, { recursive: true, force: true });
 });
 
 // Static `import type` is fine — types erase, so they don't run module-init

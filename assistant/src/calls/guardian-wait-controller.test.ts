@@ -83,6 +83,16 @@ async function waitForGateway(done: () => boolean) {
   expect(done()).toBe(true);
 }
 
+// Recording the signal starts the notification. Its completion still writes
+// the call event and needs this test's session to exist.
+function waitForHandoff() {
+  return waitForGateway(() =>
+    getCallEvents(sessionId).some(
+      (event) => event.eventType === "callback_handoff_notified",
+    ),
+  );
+}
+
 function seedRequest(status: GuardianRequestWire["status"]): void {
   sim.seedRequest({ kind: "access_request", id: REQUEST_ID, status });
 }
@@ -494,7 +504,7 @@ describe("GuardianWaitController", () => {
       optIntoCallback(controller);
 
       jest.advanceTimersByTime(2000);
-      await waitForGateway(() => recordedSignals().length > 0);
+      await waitForHandoff();
       expect(recordedSignals()).toHaveLength(1);
       expect(recordedSignals()[0].dedupeKey).toBe(
         `access-request-callback-handoff:${REQUEST_ID}`,
@@ -512,7 +522,7 @@ describe("GuardianWaitController", () => {
       optIntoCallback(controller);
 
       jest.advanceTimersByTime(2000);
-      await waitForGateway(() => recordedSignals().length > 0);
+      await waitForHandoff();
       expect(recordedSignals()).toHaveLength(1);
 
       // Transport closes right after the timeout resolved the wait.
@@ -531,7 +541,7 @@ describe("GuardianWaitController", () => {
 
       controller.dispose("transport_closed");
       // Let the pending gateway read settle without advancing the fake timeout.
-      await waitForGateway(() => recordedSignals().length > 0);
+      await waitForHandoff();
       expect(recordedSignals()).toHaveLength(1);
       expect(recordedSignals()[0].contextPayload).toMatchObject({
         reason: "transport_closed",

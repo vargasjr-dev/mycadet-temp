@@ -19,10 +19,12 @@ export function useTestDatabases() {
       sqlite.close();
     }
   });
-  return (slot: DbSlotKey) => {
+  return (slot: DbSlotKey, snapshot?: Uint8Array) => {
     clearStoredDb(slot);
     handles.get(slot)?.close();
-    const sqlite = new Database(":memory:");
+    const sqlite = snapshot
+      ? Database.deserialize(snapshot)
+      : new Database(":memory:");
     handles.set(slot, sqlite);
     setStoredDb(slot, drizzle(sqlite, { schema }), () => {});
     return sqlite;

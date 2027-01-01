@@ -5,12 +5,13 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 
 import JSZip from "jszip";
 
-// Real apps dir inside the per-process test workspace; packageApp tests
+// Real apps dir inside the per-test workspace; packageApp tests
 // write the store's on-disk format (<id>.json + <id>/src) directly.
 let testAppsDir: string;
 
 import { getAppsDir } from "../apps/app-store.js";
 import { packageApp } from "./app-bundler.js";
+import { ensureCompilerTools } from "./compiler-tools.js";
 import type { AppManifest } from "./manifest.js";
 
 // ---------------------------------------------------------------------------
@@ -18,9 +19,10 @@ import type { AppManifest } from "./manifest.js";
 // ---------------------------------------------------------------------------
 
 describe("packageApp", () => {
-  beforeAll(() => {
+  beforeAll(async () => {
+    await ensureCompilerTools();
     testAppsDir = getAppsDir();
-  });
+  }, 30_000);
 
   afterEach(() => {
     try {

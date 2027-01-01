@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import {
   afterEach,
   beforeEach,
@@ -78,6 +79,16 @@ await initializeDb();
 // `memory_retrospective_state` now lives on the dedicated memory connection and
 // no longer carries a foreign key to `conversations`, so tests seed plain
 // conversation ids without a backing conversation row.
+function withTemporaryMemorySchema(run: (db: Database) => void): void {
+  const db = getMemorySqlite()!;
+  db.exec("BEGIN");
+  try {
+    run(db);
+  } finally {
+    db.exec("ROLLBACK");
+  }
+}
+
 function resetTables(): void {
   getMemorySqlite()!.exec("DELETE FROM memory_retrospective_state");
 }
@@ -184,9 +195,9 @@ describe("memory-retrospective-state remembered log persistence", () => {
     expect(getRetrospectiveState("conv-corrupt")?.rememberedLog).toEqual([]);
   });
 
-  test("bumpRetrospectiveLastRunAt seeds the empty-string sentinel with an empty log and preserves an existing log", () => {
+  test("bumpRetrospectiveLastRunAt seeds the empty-string sentinel with an empty log and preserves an existing log", async () => {
     // Failure-only row: "" sentinel, empty log.
-    bumpRetrospectiveLastRunAt("conv-failure-only", 1000);
+    await bumpRetrospectiveLastRunAt("conv-failure-only", 1000);
     const freshState = getRetrospectiveState("conv-failure-only");
     expect(freshState?.lastProcessedMessageId).toBe("");
     expect(freshState?.rememberedLog).toEqual([]);
@@ -198,7 +209,7 @@ describe("memory-retrospective-state remembered log persistence", () => {
       lastRunAt: 1000,
       rememberedLog: ["survives failures"],
     });
-    bumpRetrospectiveLastRunAt("conv-seasoned", 2000);
+    await bumpRetrospectiveLastRunAt("conv-seasoned", 2000);
     const seasonedState = getRetrospectiveState("conv-seasoned");
     expect(seasonedState?.lastRunAt).toBe(2000);
     expect(seasonedState?.rememberedLog).toEqual(["survives failures"]);
@@ -916,9 +927,9 @@ describe("memory-retrospective-state cursor timestamp", () => {
   });
 
   test("ensureRetrospectiveCursorColumn adds the column to a legacy table once and is a no-op after", () => {
-    const raw = getMemorySqlite()!;
-    raw.exec("DROP TABLE memory_retrospective_state");
-    raw.exec(`
+    withTemporaryMemorySchema((raw) => {
+      raw.exec("DROP TABLE memory_retrospective_state");
+      raw.exec(`
       CREATE TABLE memory_retrospective_state (
         conversation_id TEXT PRIMARY KEY,
         last_processed_message_id TEXT NOT NULL,
@@ -926,20 +937,21 @@ describe("memory-retrospective-state cursor timestamp", () => {
         remembered_log TEXT
       )
     `);
-    _resetRetrospectiveCursorColumnForTests();
+      _resetRetrospectiveCursorColumnForTests();
 
-    expect(ensureRetrospectiveCursorColumn("test")).toBe(true);
-    expect(ensureRetrospectiveCursorColumn("test")).toBe(true);
+      expect(ensureRetrospectiveCursorColumn("test")).toBe(true);
+      expect(ensureRetrospectiveCursorColumn("test")).toBe(true);
 
-    const columns = raw
-      .query<
-        { name: string },
-        []
-      >("PRAGMA table_info(memory_retrospective_state)")
-      .all();
-    expect(
-      columns.filter((c) => c.name === "last_processed_created_at"),
-    ).toHaveLength(1);
+      const columns = raw
+        .query<
+          { name: string },
+          []
+        >("PRAGMA table_info(memory_retrospective_state)")
+        .all();
+      expect(
+        columns.filter((c) => c.name === "last_processed_created_at"),
+      ).toHaveLength(1);
+    });
   });
 
   test("a replaced memory connection is probed again, so a restored database without the column gets it", () => {
@@ -949,22 +961,23 @@ describe("memory-retrospective-state cursor timestamp", () => {
     // reopened. Strip the column on the reopened file to stand in for an
     // older database.
     resetDb();
-    const reopened = getMemorySqlite()!;
-    reopened.exec(
-      "ALTER TABLE memory_retrospective_state DROP COLUMN last_processed_created_at",
-    );
+    withTemporaryMemorySchema((reopened) => {
+      reopened.exec(
+        "ALTER TABLE memory_retrospective_state DROP COLUMN last_processed_created_at",
+      );
 
-    expect(getRetrospectiveState("conv-none")).toBeNull();
-    expect(ensureRetrospectiveCursorColumn("test")).toBe(true);
-    const columns = reopened
-      .query<
-        { name: string },
-        []
-      >("PRAGMA table_info(memory_retrospective_state)")
-      .all();
-    expect(columns.some((c) => c.name === "last_processed_created_at")).toBe(
-      true,
-    );
+      expect(getRetrospectiveState("conv-none")).toBeNull();
+      expect(ensureRetrospectiveCursorColumn("test")).toBe(true);
+      const columns = reopened
+        .query<
+          { name: string },
+          []
+        >("PRAGMA table_info(memory_retrospective_state)")
+        .all();
+      expect(columns.some((c) => c.name === "last_processed_created_at")).toBe(
+        true,
+      );
+    });
   });
 });
 
@@ -973,19 +986,20 @@ describe("fail-soft when the underlying statement fails", () => {
   // corrupt/dropped table, SQLITE_FULL, I/O error, or SQLITE_BUSY after
   // timeout). The fork copy runs inside the main fork transaction, so it must
   // degrade like the null-connection case — log a warning and no-op — rather
-  // than throwing out and aborting the user-visible fork. Dropped last so no
-  // later test in this file sees the missing table.
+  // than throwing out and aborting the user-visible fork.
   test("forkRetrospectiveState no-ops when the target table is missing", () => {
-    getMemorySqlite()!.exec("DROP TABLE memory_retrospective_state");
+    withTemporaryMemorySchema((raw) => {
+      raw.exec("DROP TABLE memory_retrospective_state");
 
-    expect(() =>
-      forkRetrospectiveState({
-        database: getDb(),
-        sourceConversationId: "conv-parent",
-        forkedConversationId: "conv-child",
-        forkedMessageIds: new Map(),
-        lastCopiedSourceMessageId: null,
-      }),
-    ).not.toThrow();
+      expect(() =>
+        forkRetrospectiveState({
+          database: getDb(),
+          sourceConversationId: "conv-parent",
+          forkedConversationId: "conv-child",
+          forkedMessageIds: new Map(),
+          lastCopiedSourceMessageId: null,
+        }),
+      ).not.toThrow();
+    });
   });
 });

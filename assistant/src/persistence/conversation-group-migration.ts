@@ -8,10 +8,13 @@
  * than the formal migrations/ pipeline.
  */
 
+import type { Database } from "bun:sqlite";
+
 import { getTableName } from "drizzle-orm";
 
 import { getLogger } from "../util/logger.js";
 import { ensureDisplayOrderMigration } from "./conversation-display-order-migration.js";
+import { getSqlite } from "./db-connection.js";
 import { rawExec, rawGet, rawRun } from "./raw-query.js";
 import { conversationGroups } from "./schema/conversation-groups.js";
 const log = getLogger("conversation-store");
@@ -20,19 +23,7 @@ function isDuplicateColumnError(err: unknown): boolean {
   return err instanceof Error && /duplicate column name:/i.test(err.message);
 }
 
-let migrated = false;
-
-/**
- * Reset the in-memory `migrated` guard so the next `ensureGroupMigration()`
- * call re-runs the full migration. Intended ONLY for tests that recreate
- * the SQLite database mid-process (e.g. `removeTestDbFiles()` in
- * `db-conversation-inference-profile-migration.test.ts`) — without this,
- * subsequent tests in the same `bun test` run hit
- * `no such column: group_id` because the guard short-circuits the recreate.
- */
-export function _resetGroupMigrationForTests(): void {
-  migrated = false;
-}
+const migrated = new WeakSet<Database>();
 
 /**
  * Uses raw BEGIN/COMMIT for the one-time backfill. Must NOT be called
@@ -40,10 +31,11 @@ export function _resetGroupMigrationForTests(): void {
  * does not support nested transactions. In practice this is safe because
  * the migration is triggered by early startup queries (listConversations,
  * batchSetConversationPlacement) before any transaction-wrapped paths run, and
- * the `migrated` flag makes subsequent calls no-ops.
+ * subsequent calls on the same connection are no-ops.
  */
 export function ensureGroupMigration(): void {
-  if (migrated) {
+  const db = getSqlite();
+  if (migrated.has(db)) {
     return;
   }
 
@@ -321,5 +313,5 @@ export function ensureGroupMigration(): void {
     }
   }
 
-  migrated = true;
+  migrated.add(db);
 }

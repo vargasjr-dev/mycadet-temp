@@ -126,16 +126,9 @@ describe("stripLegacySparseSuffix", () => {
   });
 });
 
-// Per-suite tmp data dir so the rebuild sentinel never lands in the
-// developer's real ~/.cadet workspace. The real getDataDir() is
-// The preload's workspace already resolves <workspace>/data at call time.
-const TEST_DATA_DIR = process.env.CADET_WORKSPACE_DIR!;
-mkdirSync(join(TEST_DATA_DIR, "data"), { recursive: true });
-const REBUILD_SENTINEL_PATH = join(
-  TEST_DATA_DIR,
-  "data",
-  ".memory-v1-rebuild-required",
-);
+const dataDir = join(process.env.CADET_WORKSPACE_DIR!, "data");
+mkdirSync(dataDir, { recursive: true });
+const REBUILD_SENTINEL_PATH = join(dataDir, ".memory-v1-rebuild-required");
 
 // ── Qdrant HTTP fixtures ───────────────────────────────────────────
 
@@ -261,7 +254,7 @@ beforeEach(() => {
 });
 
 afterAll(() => {
-  rmSync(TEST_DATA_DIR, { recursive: true, force: true });
+  rmSync(REBUILD_SENTINEL_PATH, { force: true });
 });
 
 describe("Qdrant collection migration", () => {

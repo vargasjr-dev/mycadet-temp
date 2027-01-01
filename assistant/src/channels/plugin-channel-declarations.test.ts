@@ -1,18 +1,8 @@
-/**
- * Channels that installed plugins bring.
- *
- * `getWorkspacePluginsDir` is mocked to a scratch directory so these read real
- * files off disk without touching the machine's workspace.
- */
-
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
-// The real getWorkspacePluginsDir() is <workspace>/plugins and reads
-// The preload's workspace is where plugin channels are discovered.
-const pluginsRoot = process.env.CADET_WORKSPACE_DIR!;
-const workspacePluginsDir = join(pluginsRoot, "plugins");
+const workspacePluginsDir = join(process.env.CADET_WORKSPACE_DIR!, "plugins");
 
 const { discoverPluginChannels } =
   await import("./plugin-channel-declarations.js");
@@ -47,7 +37,7 @@ beforeEach(() => {
 });
 
 afterAll(() => {
-  rmSync(pluginsRoot, { recursive: true, force: true });
+  rmSync(workspacePluginsDir, { recursive: true, force: true });
 });
 
 describe("discoverPluginChannels", () => {

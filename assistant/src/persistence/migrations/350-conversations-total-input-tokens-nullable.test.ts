@@ -38,6 +38,14 @@ function indexNames(): string[] {
     .map((r) => r.name);
 }
 
+function insertNullTokenCount() {
+  getSqlite()
+    .query(
+      `INSERT INTO conversations (id, created_at, updated_at, total_input_tokens) VALUES (?, ?, ?, NULL)`,
+    )
+    .run("conv-350-null", Date.now(), Date.now());
+}
+
 describe("migration 350 — nullable total_input_tokens", () => {
   test("drops NOT NULL, keeps DEFAULT 0 and sibling constraints", () => {
     expect(columnInfo("total_input_tokens").notnull).toBe(0);
@@ -47,11 +55,7 @@ describe("migration 350 — nullable total_input_tokens", () => {
   });
 
   test("accepts an explicit NULL total_input_tokens", () => {
-    getSqlite()
-      .query(
-        `INSERT INTO conversations (id, created_at, updated_at, total_input_tokens) VALUES (?, ?, ?, NULL)`,
-      )
-      .run("conv-350-null", Date.now(), Date.now());
+    insertNullTokenCount();
     const row = getSqlite()
       .query<
         { total_input_tokens: number | null },
@@ -68,6 +72,7 @@ describe("migration 350 — nullable total_input_tokens", () => {
   });
 
   test("is idempotent — re-running no-ops and preserves rows", () => {
+    insertNullTokenCount();
     const before = indexNames();
     migrateConversationsTotalInputTokensNullable(getDb());
     expect(indexNames()).toEqual(before);

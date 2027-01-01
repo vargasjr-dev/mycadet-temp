@@ -18,20 +18,12 @@ useEmbeddingRequests();
  *   - activation-recompute: walks conversations with rows, runs the pipeline
  *     end-to-end against the real activation module, persists fresh state.
  *
- * Tests use temp workspaces (mkdtemp) — never `~/.cadet/`. Sample content
+ * The preload supplies a fresh workspace for each test. Sample content
  * uses generic placeholders (Alice, Bob, user@example.com).
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { useQdrantRequests } from "../../../../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
@@ -41,7 +33,7 @@ import type { MessageRole } from "../../../../persistence/conversation-crud.js";
 // `qdrant.ts#ensureConceptPageCollection` reads its vector size via
 // `getConfig().memory.qdrant.vectorSize`, and the activation pipeline reads the
 // `memory.v2` tuning knobs. Seed the exact block below into the test workspace
-// (in `beforeAll`, after `CADET_WORKSPACE_DIR` is overridden).
+// before the preload copies it for each test.
 const SEEDED_MEMORY_CONFIG = {
   ...embeddingConfig,
   qdrant: {
@@ -88,30 +80,16 @@ class QdrantResponses {
 useQdrantRequests(new QdrantResponses());
 
 // ---------------------------------------------------------------------------
-// Workspace + DB setup. Imports are deferred to after env is set so any
-// internal `getWorkspaceDir()` resolves to the tmpdir.
+// Workspace and database setup
 // ---------------------------------------------------------------------------
 
-let tmpWorkspace: string;
-let previousWorkspaceEnv: string | undefined;
+const tmpWorkspace = process.env.CADET_WORKSPACE_DIR!;
 
 beforeAll(() => {
-  tmpWorkspace = mkdtempSync(join(tmpdir(), "memory-v2-backfill-test-"));
   mkdirSync(join(tmpWorkspace, "memory", "concepts"), { recursive: true });
   mkdirSync(join(tmpWorkspace, "memory", "archive"), { recursive: true });
   mkdirSync(join(tmpWorkspace, "memory", ".v2-state"), { recursive: true });
-  previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-  process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
   setConfig("memory", SEEDED_MEMORY_CONFIG);
-});
-
-afterAll(() => {
-  if (previousWorkspaceEnv === undefined) {
-    delete process.env.CADET_WORKSPACE_DIR;
-  } else {
-    process.env.CADET_WORKSPACE_DIR = previousWorkspaceEnv;
-  }
-  rmSync(tmpWorkspace, { recursive: true, force: true });
 });
 
 const { getDb, getMemorySqlite } =

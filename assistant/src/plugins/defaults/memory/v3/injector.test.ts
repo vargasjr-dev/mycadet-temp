@@ -48,8 +48,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SQLQueryBindings } from "bun:sqlite";
 import type { Database } from "bun:sqlite";
-import { beforeEach } from "bun:test";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import type {
   ContentBlock,
@@ -473,6 +472,17 @@ function candidateSlugs(
   }
   return entries.sort((a, b) => a.id - b.id).map((e) => e.slug);
 }
+
+// Install the test databases before the provider fixture clears its rows.
+let snapshots: { main: Uint8Array; memory: Uint8Array } | undefined;
+beforeEach(() => {
+  if (snapshots) {
+    testSqlite = openTestDatabase("main", snapshots.main);
+    memorySqlite = openTestDatabase("memory", snapshots.memory);
+  } else {
+    makeDb();
+  }
+});
 
 const serve = useAnthropicRequests("memoryV3SelectL2");
 function serveSelection() {
@@ -1059,7 +1069,7 @@ const SCRIPT: Array<{ query: string; keep: Slug[]; expectNetNew: string[] }> = [
       ref("page-i", "Detail"),
     ],
   },
-  // 7: the prune valve trips after this turn (window configured in beforeAll).
+  // 7: the prune valve trips after this turn (window configured during fixture setup).
   {
     query: "jackfruit kiwi lemon",
     keep: ["page-j", "page-k", "page-l"],
@@ -1078,15 +1088,19 @@ const SCRIPT: Array<{ query: string; keep: Slug[]; expectNetNew: string[] }> = [
   { query: "cherry", keep: ["page-c", "core-alpha"], expectNetNew: [] },
 ];
 
-beforeAll(async () => {
+beforeEach(async () => {
   for (const [slug, raw] of Object.entries(RAW)) {
     seedConceptPage(slug, raw);
   }
   // The injector gates on `memory.v3.live` (read via real `getConfig()`),
   // which defaults false — seed it true so the live path runs.
   setConfig("memory", { v3: { live: true } });
-  makeDb();
   serveSelection();
+  // Build the ten turns once, inside the first test's isolated workspace.
+  // Later tests start from the saved rows with fresh pages and configuration.
+  if (snapshots) {
+    return;
+  }
   resetMemoryV3InjectorStateForTests();
   records.length = 0;
   stablePrefixCaptures.length = 0;
@@ -1170,6 +1184,13 @@ beforeAll(async () => {
   // rehydrated history must hold only the turn-9 copy the live one does.
   finalLiveJson = persistentView(histories.get(CONV)!);
   finalRehydratedJson = JSON.stringify(rehydrateFromDb(CONV));
+
+  // The scripted turns build two in-memory databases outside the workspace.
+  // Keep their initial contents so each assertion can open its own copy.
+  snapshots = {
+    main: testSqlite.serialize(),
+    memory: memorySqlite.serialize(),
+  };
 });
 
 afterAll(async () => {
@@ -1185,7 +1206,6 @@ afterAll(async () => {
 
 // Bun runs afterAll hooks in registration order. Flush deferred writes before closing the databases.
 const openTestDatabase = useTestDatabases();
-beforeEach(serveSelection);
 
 // ---------------------------------------------------------------------------
 // Contract assertions.

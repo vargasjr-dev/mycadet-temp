@@ -5,7 +5,10 @@
  * (which needs the migration to run before ORDER BY display_order).
  */
 
+import type { Database } from "bun:sqlite";
+
 import { getLogger } from "../util/logger.js";
+import { getSqlite } from "./db-connection.js";
 import { rawRun } from "./raw-query.js";
 const log = getLogger("conversation-store");
 
@@ -38,21 +41,12 @@ function ensureDisplayOrderColumns(): void {
   }
 }
 
-let displayOrderColumnsEnsured = false;
+const migrated = new WeakSet<Database>();
 
 export function ensureDisplayOrderMigration(): void {
-  if (!displayOrderColumnsEnsured) {
+  const db = getSqlite();
+  if (!migrated.has(db)) {
     ensureDisplayOrderColumns();
-    displayOrderColumnsEnsured = true;
+    migrated.add(db);
   }
-}
-
-/**
- * Reset the in-memory `displayOrderColumnsEnsured` guard so the next
- * `ensureDisplayOrderMigration()` call re-runs. Intended ONLY for tests that
- * recreate the SQLite database mid-process (e.g. `removeTestDbFiles()` in
- * `db-conversation-inference-profile-migration.test.ts`).
- */
-export function _resetDisplayOrderMigrationForTests(): void {
-  displayOrderColumnsEnsured = false;
 }

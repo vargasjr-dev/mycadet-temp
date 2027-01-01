@@ -1,4 +1,5 @@
 import type { SQLQueryBindings } from "bun:sqlite";
+
 /**
  * In-flight conversation turns, read from the daemon's SQLite database.
  *
@@ -13,9 +14,11 @@ import type { SQLQueryBindings } from "bun:sqlite";
  * daemon being frozen mid-turn does not block it). Best-effort: any failure —
  * database or table not created yet, lock contention — yields null.
  */
-import { Database } from "bun:sqlite";
-
-import { getDbPath } from "../util/layout.js";
+import {
+  getMainDbReadOnly,
+  getSqliteFrom,
+} from "../persistence/db-connection.js";
+import { clearStoredDb } from "../persistence/db-singleton.js";
 
 /** Cap on entries recorded per sample so a pathological burst stays bounded. */
 const MAX_ENTRIES = 20;
@@ -31,32 +34,17 @@ export interface ActiveConversation {
   processingStartedAt: number;
 }
 
-let db: Database | null = null;
-
-function getDb(): Database | null {
-  if (db != null) {
-    return db;
-  }
-  try {
-    db = new Database(getDbPath(), { readonly: true });
-  } catch {
-    // Database not created yet — retried on the next read.
-    db = null;
-  }
-  return db;
-}
-
 /**
  * Conversations currently mid-turn, longest-running first. Null when the
  * database is unavailable or nothing is processing.
  */
 export function readActiveConversations(): ActiveConversation[] | null {
-  const handle = getDb();
-  if (handle == null) {
+  const database = getMainDbReadOnly();
+  if (database == null) {
     return null;
   }
   try {
-    const rows = handle
+    const rows = getSqliteFrom(database)
       .query<
         {
           id: string;
@@ -89,12 +77,7 @@ export function readActiveConversations(): ActiveConversation[] | null {
   } catch {
     // Schema not migrated yet, or the handle went stale — drop it and retry
     // with a fresh connection on the next read.
-    try {
-      handle.close();
-    } catch {
-      // best-effort
-    }
-    db = null;
+    clearStoredDb("main-readonly");
     return null;
   }
 }

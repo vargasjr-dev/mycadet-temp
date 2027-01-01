@@ -573,6 +573,8 @@ export async function bumpRetrospectiveLastRunAt(
   if (!mdb) {
     return;
   }
+  // Drizzle includes the cursor column in INSERTs even when it is omitted.
+  ensureRetrospectiveCursorColumn("bumpRetrospectiveLastRunAt");
   await withSqliteRetry(
     () =>
       mdb

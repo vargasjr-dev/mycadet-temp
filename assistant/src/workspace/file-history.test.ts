@@ -21,17 +21,14 @@ import {
   getWorkspaceGitService,
 } from "./git-service.js";
 
-// Captured at module scope: the preload cleans up its env var between suites.
 const workspace = process.env.CADET_WORKSPACE_DIR!;
 
-function resetWorkspace(): void {
+beforeEach(() => {
   _resetGitServiceRegistry();
   rmSync(workspace, { recursive: true, force: true });
   mkdirSync(workspace, { recursive: true });
-}
-
-beforeEach(resetWorkspace);
-afterAll(resetWorkspace);
+});
+afterAll(() => _resetGitServiceRegistry());
 
 function write(path: string, contents: string | Buffer): void {
   const absolute = join(workspace, path);
