@@ -27,10 +27,7 @@ import {
   UnprocessableEntityError,
 } from "../runtime/routes/errors.js";
 import { RouteResponse } from "../runtime/routes/types.js";
-import {
-  NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
-  NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD,
-} from "../runtime/sync/worker-daemon-notify.js";
+import { NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD } from "../runtime/sync/worker-daemon-notify.js";
 import {
   AssistantIpcServer,
   buildIpcErrorResponse,
@@ -41,6 +38,7 @@ import {
   startCliIpcServer,
 } from "./assistant-server.js";
 import { cliIpcCall } from "./cli-client.js";
+import { EVENTS_PUBLISH_IPC_METHOD } from "./events-publish-client.js";
 import { ensureSocketPathFree } from "./socket-cleanup.js";
 import { resolveIpcSocketPath } from "./socket-path.js";
 /**
@@ -269,7 +267,7 @@ describe("AssistantIpcServer DB migration readiness gate", () => {
 
   test.each([
     NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
-    NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD,
+    EVENTS_PUBLISH_IPC_METHOD,
   ])("gates worker sync method %s until the database is ready", (method) => {
     setDbMigrating();
     expect(gate(method)?.statusCode).toBe(503);
