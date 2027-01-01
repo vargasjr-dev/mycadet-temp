@@ -201,7 +201,7 @@ export interface SubagentConfig {
    */
   cronRunId?: string | null;
   /**
-   * Tool-use id of the `skill_execute` call that spawned this subagent.
+   * Tool-use id of the `bash` call that spawned this subagent.
    * Forwarded into the `subagent_spawned` event so the client can anchor the
    * inline subagent card to the exact spawn tool call.
    */

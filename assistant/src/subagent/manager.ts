@@ -250,8 +250,8 @@ function terminalPrefix(isFork: boolean): string {
  * reaches a terminal state.
  *
  * For a completed subagent the final synthesis is inlined directly, so the
- * parent acts on the result without a `subagent_read` round-trip and has
- * nothing left to re-spawn. The `subagent_read` pointer survives only as a
+ * parent acts on the result without a `assistant subagent read` round-trip and has
+ * nothing left to re-spawn. The `assistant subagent read` pointer survives only as a
  * fallback for the rare run that ends with no trailing assistant text.
  *
  * Exported for unit testing.
@@ -323,13 +323,13 @@ export function buildSubagentTerminalMessage(opts: {
   // Read-pointer path: either the run left no trailing assistant text to inline,
   // or a queued follow-up turn is still draining — so the current synthesis is a
   // stale snapshot and the parent should read the latest output instead.
-  const lastN = isFork ? " and last_n: 1" : "";
+  const lastN = isFork ? " --last-n 1" : "";
   const reason = deferred
     ? `Queued follow-up guidance is still being processed`
     : `The ${prefix.toLowerCase()} produced no final text`;
   return (
     `[${prefix} "${label}" completed]\n\n` +
-    `${reason}. Use subagent_read with subagent_id "${subagentId}"${lastN} for the latest output.` +
+    `${reason}. Use assistant subagent read "${subagentId}"${lastN} for the latest output.` +
     (silent ? ` Keep the result internal.` : ``) +
     deniedNote +
     statsNote
@@ -1057,7 +1057,7 @@ export class SubagentManager {
         log.info({ subagentId }, "Subagent completed");
 
         // Notify the parent conversation, inlining the subagent's final
-        // synthesis so the LLM acts on the result without a subagent_read
+        // synthesis so the LLM acts on the result without a assistant subagent read
         // round-trip. Skipped on the synchronous path — the awaiting caller
         // receives the final text directly.
         if (!managed.synchronous) {
@@ -1125,7 +1125,7 @@ export class SubagentManager {
       // A budget stop aborts the child from a timer or an event tap, with
       // `runAgentLoop` still awaited above. Its notification waits until here,
       // where the loop has unwound and the final flush is on disk, so the
-      // guidance it inlines is the guidance a `subagent_read` would find.
+      // guidance it inlines is the guidance a `assistant subagent read` would find.
       this.notifyParentBudgetStop(managed, finalText);
       // Release the heavyweight Conversation — output is already persisted in DB.
       // drainQueue is async: it awaits buildPassthroughBatch (which awaits
@@ -1269,7 +1269,7 @@ export class SubagentManager {
     const body = trimmed
       ? `It ${reason} and was stopped. What it had written by then:\n\n${trimmed}`
       : `It ${reason} and was stopped before writing anything. ` +
-        `Check with subagent_read using subagent_id "${id}".`;
+        `Check with assistant subagent read "${id}".`;
     injectMessageIntoParent(
       managed.state.config.parentConversationId,
       `[${prefix} "${label}" stopped at its budget]\n\n` +
@@ -1400,7 +1400,7 @@ export class SubagentManager {
    * terminal-retention window. Called when the parent conversation stops or is
    * released from memory but its id lives on — user cancel, idle eviction,
    * config-reload rebuild — so a completed child's result stays retrievable via
-   * `subagent_read` afterwards. Aborted children release their live
+   * `assistant subagent read` afterwards. Aborted children release their live
    * conversations through the run's own teardown and are swept on the TTL like
    * any other terminal entry.
    */
@@ -1478,7 +1478,7 @@ export class SubagentManager {
   /**
    * Abort and fully dispose all subagents belonging to a parent conversation,
    * deleting their durable records. Only for parents whose conversation data is
-   * going away (deletion, clear-all) — nobody will call subagent_read.
+   * going away (deletion, clear-all) — nobody will call assistant subagent read.
    *
    * `keepRecords` tears down the in-memory side only, leaving the rows for the
    * caller to delete itself. For a caller that has destructive work of its own
@@ -1922,7 +1922,7 @@ export class SubagentManager {
 
   /**
    * Rebuild in-memory subagent metadata from the durable table after a restart.
-   * Terminal records load as-is so `subagent_read`/`getState` keep working
+   * Terminal records load as-is so `assistant subagent read`/`getState` keep working
    * (output is read from the child conversation's persisted messages). Records
    * still in flight when the process died are marked `interrupted` — the run is
    * not resumed; the parent decides whether to re-spawn. Rehydrated entries
@@ -2107,7 +2107,7 @@ export class SubagentManager {
    * Inject a completion/failure notification into the parent conversation so
    * the LLM automatically informs the user. On completion the subagent's final
    * synthesis is inlined (via `buildSubagentTerminalMessage`) so the parent acts
-   * on the result directly rather than issuing a `subagent_read` call.
+   * on the result directly rather than issuing a `assistant subagent read` call.
    */
   private notifyParentTerminal(
     managed: CloudSubagent,
@@ -2147,7 +2147,7 @@ export class SubagentManager {
       // Same staleness applies to the counters, and worse: the queued turn has
       // not run yet at this point, so any number quoted here would under-report
       // it, permanently, in a message that is never rewritten. The deferred
-      // message sends the parent to `subagent_read`, whose footer re-reads the
+      // message sends the parent to `assistant subagent read`, whose footer re-reads the
       // counters once the queued turn has actually landed.
       ...(deferred ? {} : { stats: managed.state.stats }),
     });
@@ -2186,7 +2186,7 @@ export function getSubagentManager(): SubagentManager {
 
 /**
  * Rehydrate subagent records persisted by a prior run: load terminal
- * subagents so `subagent_read`/`getState` keep working post-restart, and mark
+ * subagents so `assistant subagent read`/`getState` keep working post-restart, and mark
  * any that were still in flight when the process died as `interrupted` (we do
  * not auto-resume). Mirrors the workflow-run reconciliation; never blocks
  * startup, and runs before the scheduler so no new spawn races it.

@@ -473,7 +473,7 @@ describe("Transcript - running-spawn inline cards (PR 8 fix)", () => {
 });
 
 describe("Transcript - toolUseId anchor (PR 3)", () => {
-  test("renders inline card via byToolUseId match with no result and a mismatched message id", async () => {
+  test.each(["subagent_spawn", "bash"])("anchors %s by ID", async (name) => {
     useSubagentStore.getState().spawnSubagent({
       subagentId: "sa-anchored",
       label: "agent-0",
@@ -494,8 +494,14 @@ describe("Transcript - toolUseId anchor (PR 3)", () => {
       toolCalls: [
         {
           id: "tool-use-abc",
-          name: "subagent_spawn",
-          input: { label: "agent-0", objective: "do a thing" },
+          name,
+          input:
+            name === "bash"
+              ? {
+                  command:
+                    "assistant subagent spawn --label agent-0 --objective task",
+                }
+              : { label: "agent-0", objective: "do a thing" },
         },
       ],
     };

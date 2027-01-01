@@ -50,6 +50,7 @@ import { schedulesHelp } from "./commands/schedules.help.js";
 import { skillsHelp } from "./commands/skills.help.js";
 import { statusHelp } from "./commands/status.help.js";
 import { sttHelp } from "./commands/stt.help.js";
+import { subagentHelp } from "./commands/subagent.help.js";
 import { toolsHelp } from "./commands/tools.help.js";
 import { trustHelp } from "./commands/trust.help.js";
 import { ttsHelp } from "./commands/tts.help.js";
@@ -61,6 +62,7 @@ import type { CliCommandHelp } from "./lib/cli-command-help.js";
 
 export const CLI_COMMAND_HELP: readonly CliCommandHelp[] = [
   acpHelp,
+  subagentHelp,
   appsHelp,
   attachmentHelp,
   auditHelp,

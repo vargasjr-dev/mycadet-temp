@@ -130,18 +130,22 @@ export function resolveSpawnedSubagentIds(
   byToolUseId: Map<string, string>,
   claimed: Set<string>,
 ): string[] {
-  const spawnToolCalls = toolCalls.filter(isSubagentSpawnCall);
-  if (spawnToolCalls.length === 0) {
-    return [];
-  }
-
   const ids: string[] = [];
 
-  for (const tc of spawnToolCalls) {
+  for (const tc of toolCalls) {
+    // A shell command or its stdout can contain arbitrary text. Only the
+    // daemon's parent tool-use anchor can identify a CLI spawn.
     const byId = byToolUseId.get(tc.id);
-    if (byId && !claimed.has(byId)) {
+    if (
+      byId &&
+      !claimed.has(byId) &&
+      (tc.name === "bash" || isSubagentSpawnCall(tc))
+    ) {
       ids.push(byId);
       claimed.add(byId);
+      continue;
+    }
+    if (!isSubagentSpawnCall(tc)) {
       continue;
     }
     const fromResult = extractSubagentIdFromResult(tc);

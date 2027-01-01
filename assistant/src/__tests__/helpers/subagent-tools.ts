@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { getDb } from "../../persistence/db-connection.js";
 import { migrateCreateSubagentsTable } from "../../persistence/migrations/311-create-subagents-table.js";
 import { migrateAddSubagentParentToolUseId } from "../../persistence/migrations/356-add-subagent-parent-tool-use-id.js";
@@ -19,19 +16,6 @@ import { asConversation } from "./mock-conversation.js";
 migrateCreateSubagentsTable();
 migrateAddSubagentParentToolUseId(getDb());
 migrateAddSubagentBudgetStopReason(getDb());
-
-// Load tool definitions from the bundled skill TOOLS.json
-const toolsJson = JSON.parse(
-  readFileSync(
-    join(
-      import.meta.dirname,
-      "../../config/bundled-skills/subagent/TOOLS.json",
-    ),
-    "utf-8",
-  ),
-);
-export const findTool = (name: string) =>
-  toolsJson.tools.find((t: { name: string }) => t.name === name);
 
 const testDrainStates = new WeakMap<object, QueuedTurnDrainState>();
 

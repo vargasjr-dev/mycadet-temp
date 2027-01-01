@@ -19,7 +19,7 @@ import {
   subagentRefInputSchema,
 } from "./resolve.js";
 
-export const subagentStatusInputSchema = subagentRefInputSchema;
+const subagentStatusInputSchema = subagentRefInputSchema;
 
 /**
  * Cap on the finished subagents the list-all path reports, applied to the
@@ -118,13 +118,6 @@ export async function executeSubagentStatus(
 
   // List all subagents for this parent conversation.
   const children = listSubagentsForParent(context.conversationId);
-  if (children.length === 0) {
-    return {
-      content: "No subagents found for this conversation.",
-      isError: false,
-    };
-  }
-
   const summary = children.map((s) => ({
     subagentId: s.config.id,
     label: s.config.label,

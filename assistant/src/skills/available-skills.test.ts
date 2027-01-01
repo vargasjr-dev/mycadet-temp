@@ -6,10 +6,11 @@
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { mockHttp } from "../__tests__/requests-mock.js";
+import * as skills from "../config/skills.js";
 import { listCatalogSkills, listInstalledSkills } from "./available-skills.js";
 import { invalidateCatalogCache } from "./catalog-cache.js";
 import { getRepoSkillsDir, readLocalCatalog } from "./catalog-install.js";
@@ -91,11 +92,33 @@ describe("listInstalledSkills", () => {
       "unavailable",
     );
   });
+  let fixture: ReturnType<typeof withBundledFixtures> | undefined;
+  afterEach(() => {
+    fixture?.mockRestore();
+    fixture = undefined;
+  });
+  function withBundledFixtures() {
+    const catalog = skills.loadSkillCatalog();
+    return spyOn(skills, "loadSkillCatalog").mockReturnValue([
+      ...catalog,
+      ...["fixture-on", "fixture-off"].map((id) => ({
+        id,
+        name: id,
+        displayName: id,
+        description: "Test bundled skill",
+        directoryPath: "/fixtures/" + id,
+        skillFilePath: "/fixtures/" + id + "/SKILL.md",
+        source: "bundled" as const,
+        bundled: true,
+      })),
+    ]);
+  }
   test("reports excluded bundled skills as unavailable", async () => {
-    setConfig("skills", { entries: {}, allowBundled: ["subagent"] });
+    fixture = withBundledFixtures();
+    setConfig("skills", { entries: {}, allowBundled: ["fixture-on"] });
     const entries = await listInstalledSkills();
-    expect(entries.find((e) => e.id === "subagent")?.state).toBe("enabled");
-    expect(entries.find((e) => e.id === "skill-management")?.state).toBe(
+    expect(entries.find((e) => e.id === "fixture-on")?.state).toBe("enabled");
+    expect(entries.find((e) => e.id === "fixture-off")?.state).toBe(
       "unavailable",
     );
   });
@@ -111,6 +134,7 @@ describe("listInstalledSkills", () => {
     const dir = getCloudSkillDir("workspace-skill");
     mkdirSync(dir, { recursive: true });
     writeInstallMeta(dir, meta);
+    fixture = withBundledFixtures();
 
     const entries = await listInstalledSkills();
     const byId = new Map(entries.map((e) => [e.id, e]));
@@ -119,7 +143,7 @@ describe("listInstalledSkills", () => {
     // Read but absent on disk → null.
     expect(byId.get("untagged-workspace-skill")!.installMeta).toBeNull();
     // Never read for sources that don't carry install-meta.
-    expect(byId.get("subagent")!.installMeta).toBeUndefined();
+    expect(byId.get("fixture-on")!.installMeta).toBeUndefined();
   });
 });
 

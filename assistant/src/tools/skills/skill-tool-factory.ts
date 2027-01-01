@@ -10,7 +10,6 @@ import {
 } from "../../skills/validate-input.js";
 import { computerUseExecutionTarget } from "../computer-use/target.js";
 import { withActivityProperty } from "../schema-transforms.js";
-import { bundledToolInputMisuseMessage } from "../shared/input-misuse.js";
 import { bundledToolInputRepairs } from "../shared/input-repairs.js";
 import { RiskLevel } from "../tool-types.js";
 import type { Tool, ToolContext, ToolExecutionResult } from "../types.js";
@@ -79,15 +78,8 @@ export function createSkillTool(
         schema,
       );
       if (!validation.ok) {
-        // Input-shape redirects (e.g. a file path passed to `subagent_read`)
-        // exist only for bundled tools; other sources keep the generic error.
-        const misuse = bundled
-          ? bundledToolInputMisuseMessage(entry.name, coercedInput)
-          : undefined;
         return {
-          content:
-            misuse ??
-            `Invalid input for tool "${entry.name}": ${validation.errors.join("; ")}. If skill_load is available, load the owning skill for its current instructions. Retry with arguments matching this schema.\n\n${formatSkillInputSchema(entry.input_schema)}`,
+          content: `Invalid input for tool "${entry.name}": ${validation.errors.join("; ")}. If skill_load is available, load the owning skill for its current instructions. Retry with arguments matching this schema.\n\n${formatSkillInputSchema(entry.input_schema)}`,
           isError: true,
         };
       }

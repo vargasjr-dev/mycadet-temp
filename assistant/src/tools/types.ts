@@ -249,6 +249,8 @@ export interface ToolContext {
    * suggesting a skill load that cannot widen it.
    */
   subagentAllowedTools?: ReadonlySet<string>;
+  /** Operations granted to this foreground bash invocation by the parent turn. */
+  subagentOperations?: ReadonlySet<string>;
   /**
    * True when this turn is restricted to storage cleanup-safe tools.
    * @legacy

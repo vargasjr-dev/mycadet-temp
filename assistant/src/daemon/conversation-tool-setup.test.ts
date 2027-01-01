@@ -1910,14 +1910,27 @@ describe("Subagent tool gating", () => {
   // Resolver — wire vs execution gate mode
   // ---------------------------------------------------------------------------
 
-  const subagentNames = [
-    "subagent_spawn",
-    "subagent_status",
-    "subagent_abort",
-    "subagent_message",
-    "subagent_read",
-  ];
   describe("createResolveToolsCallback — subagentToolGateMode", () => {
+    test("execution-gated bash receives only explicitly authorized child operations", async () => {
+      const executor = new ToolExecutor(noopPrompter);
+      let operations: ReadonlySet<string> | undefined;
+      executor.execute = async (_name, _input, context) => {
+        operations = context.subagentOperations;
+        return { content: "ok", isError: false };
+      };
+      const toolFn = makeToolFn(
+        executor,
+        makeSetupCtx({
+          subagentToolGateMode: "execution",
+          subagentAllowedTools: new Set(["bash", "subagent_status"]),
+        }),
+      );
+      await toolFn("bash", {
+        command: "assistant subagent spawn --label x --objective y",
+      });
+      expect(operations).toEqual(new Set(["status"]));
+    });
+
     test("wire mode (default) filters resolved defs to the subagent allowlist (regression)", () => {
       const toolDefs = [makeToolDef("remember"), makeToolDef("tool_b")];
       const ctx = makeProjectionCtx({
@@ -1946,9 +1959,7 @@ describe("Subagent tool gating", () => {
       expect(tools.map((t) => t.name).sort()).toEqual(["remember", "tool_b"]);
       // Skill-projection availability is also not narrowed: the execution-layer
       // gate in the executor callback owns enforcement.
-      expect(ctx.allowedToolNames).toEqual(
-        new Set(["remember", "tool_b", ...subagentNames]),
-      );
+      expect(ctx.allowedToolNames).toEqual(new Set(["remember", "tool_b"]));
     });
 
     test("execution mode resolves the same defs as having no allowlist at all", () => {
@@ -2935,11 +2946,8 @@ describe("Subagent tool gating", () => {
       // Byte-identical to the source's recorded array, in the source's order,
       // including definitions this process could never resolve.
       expect(JSON.stringify(tools)).toBe(JSON.stringify(replay));
-      // Execution-side inventory is still the fork's own derivation (plus the
-      // preactivated skill tools), never widened by the replayed definitions.
-      expect(ctx.allowedToolNames).toEqual(
-        new Set(["remember", "bash", ...subagentNames]),
-      );
+      // Replaying definitions never widens the fork’s execution permissions.
+      expect(ctx.allowedToolNames).toEqual(new Set(["remember", "bash"]));
     });
 
     test("replay returns a fresh array each call so the loop cannot mutate the recorded one", () => {
@@ -3302,7 +3310,7 @@ describe("turn tool availability", () => {
     });
 
     test("a workspace tools.exclude entry on any step of the path answers no", () => {
-      for (const name of ["subagent_spawn", "skill_execute", "skill_load"]) {
+      for (const name of ["subagent_spawn", "bash"]) {
         getConfigSpy = withExclude([name]);
         expect(canSpawnSubagentsForTurn(ctx())).toBe(false);
         getConfigSpy?.mockRestore();
@@ -3336,7 +3344,7 @@ describe("turn tool availability", () => {
     });
 
     test("an allowlist naming only the spawn tool answers no", () => {
-      // The spawn tool is never called by name: without the dispatcher there is
+      // The spawn tool is never called by name: without bash there is
       // no callable path to it, so the turn must not be told to delegate.
       getConfigSpy = withExclude([]);
       expect(
@@ -3346,11 +3354,11 @@ describe("turn tool availability", () => {
       ).toBe(false);
     });
 
-    test("an allowlist naming only the skill loader answers no", () => {
+    test("bash alone does not authorize a spawn", () => {
       getConfigSpy = withExclude([]);
       expect(
         canSpawnSubagentsForTurn(
-          ctx({ subagentAllowedTools: new Set(["skill_load"]) }),
+          ctx({ subagentAllowedTools: new Set(["bash"]) }),
         ),
       ).toBe(false);
     });
@@ -3360,11 +3368,7 @@ describe("turn tool availability", () => {
       expect(
         canSpawnSubagentsForTurn(
           ctx({
-            subagentAllowedTools: new Set([
-              "skill_load",
-              "skill_execute",
-              "subagent_spawn",
-            ]),
+            subagentAllowedTools: new Set(["bash", "subagent_spawn"]),
           }),
         ),
       ).toBe(true);
@@ -3415,11 +3419,7 @@ describe("turn tool availability", () => {
         canSpawnSubagentsForTurn(
           ctx({
             subagentToolGateMode: "execution",
-            subagentAllowedTools: new Set([
-              "skill_load",
-              "skill_execute",
-              "subagent_spawn",
-            ]),
+            subagentAllowedTools: new Set(["bash", "subagent_spawn"]),
           }),
         ),
       ).toBe(true);

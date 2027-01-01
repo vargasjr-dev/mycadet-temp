@@ -81,15 +81,11 @@ const VERDICT_PROFILE_KEY = "cost-optimized";
 
 /**
  * Model-input schema, `safeParse`d at the top of {@link executeSubagentSpawn}.
- * Same in-tool pattern and TOOLS.json drift guard as the other bundled-skill
- * tools — see the schema block in `tools/document/document-tool.ts` for the
- * framework.
- *
  * `fork` / `send_result_to_user` (deliberate `=== true` / `!== false`
  * coercions) and `role` (any string resolves, see `resolveSubagentRole`) are
  * deliberately UNDECLARED: loose passthrough.
  */
-export const subagentSpawnInputSchema = z.looseObject({
+const subagentSpawnInputSchema = z.looseObject({
   label: nullAsOmitted(z.string()),
   objective: nullAsOmitted(z.string()),
   context: nullAsOmitted(z.string()),
@@ -418,9 +414,9 @@ function spawnCancelledResult(label: string): ToolExecutionResult {
 function spawnedMessage(opts: { label: string; isFork: boolean }): string {
   const { label, isFork } = opts;
   if (isFork) {
-    return `Forked subagent "${label}" spawned with full parent context. You will be notified automatically when it completes or fails - do NOT poll subagent_status. Continue the conversation normally.`;
+    return `Forked subagent "${label}" spawned with full parent context. You will be notified automatically when it completes or fails - do NOT poll assistant subagent status. Continue the conversation normally.`;
   }
-  return `Subagent "${label}" spawned. You will be notified automatically when it completes or fails - do NOT poll subagent_status. Continue the conversation normally.`;
+  return `Subagent "${label}" spawned. You will be notified automatically when it completes or fails - do NOT poll assistant subagent status. Continue the conversation normally.`;
 }
 
 // ── Output contract ──────────────────────────────────────────────────
@@ -650,9 +646,9 @@ function repeatSpawnGuardResult(
   return {
     content:
       `${tally.count} near-identical subagents already completed ${scope} in the last ${hours} hours${cost}. ` +
-      "Repeating an objective rarely returns a different answer: read what the earlier run produced with subagent_read, " +
+      "Repeating an objective rarely returns a different answer: read what the earlier run produced with assistant subagent read, " +
       "or narrow the objective to what is actually still missing. " +
-      "If the repetition is intentional, call subagent_spawn again with confirm_repeat: true.",
+      "If the repetition is intentional, run assistant subagent spawn again with --confirm-repeat.",
     isError: false,
   };
 }
@@ -681,8 +677,8 @@ function budgetStopGuardResult(
       `${tally.budgetStopped} near-identical subagents were stopped at their budget ${scope} in the last ${hours} hours${cost}. ` +
       "Each one ran out its whole allowance without finishing, so spawning it again buys the same ceiling. " +
       "Narrow the objective to one concrete question, file, or decision, or raise the budget deliberately. " +
-      "Partial output from those runs is readable with subagent_read. " +
-      "If the repetition is intentional, call subagent_spawn again with confirm_repeat: true.",
+      "Partial output from those runs is readable with assistant subagent read. " +
+      "If the repetition is intentional, run assistant subagent spawn again with --confirm-repeat.",
     isError: false,
   };
 }
@@ -701,7 +697,7 @@ function inFlightGuardResult(
       `${inFlight} near-identical subagents are already running in ${scope}, and none of them has returned yet. ` +
       "Another copy would repeat work that is in progress: wait for the running ones to report back, " +
       "or narrow the objective to the part they are not covering. " +
-      "If the repetition is intentional, call subagent_spawn again with confirm_repeat: true.",
+      "If the repetition is intentional, run assistant subagent spawn again with --confirm-repeat.",
     isError: false,
   };
 }
