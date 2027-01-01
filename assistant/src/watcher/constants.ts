@@ -9,6 +9,17 @@ export const MAX_CONSECUTIVE_ERRORS = 5;
  * blocking subsequent watchers indefinitely.
  */
 export const WATCHER_JOB_TIMEOUT_MS = 15 * 60 * 1000;
+/**
+ * Waits before each retry of an event whose processing failed. Once they are
+ * used up the event is marked `error`. They add up to about two and a half
+ * hours, enough to outlast a typical provider outage.
+ */
+export const WATCHER_EVENT_RETRY_DELAYS_MS: readonly number[] = [
+  60_000,
+  5 * 60_000,
+  30 * 60_000,
+  2 * 60 * 60_000,
+];
 
 /**
  * Per-event caps applied before an event is rendered into the `<external_content>`

@@ -69,7 +69,8 @@ export function ScheduleRowShell({
   /** Optional chip rendered after the name (e.g. plugin attribution). */
   badge?: ReactNode;
   metaParts: string[];
-  usage: ScheduleRowUsage;
+  /** Omit for entries whose cost is not tracked (e.g. a watcher). */
+  usage?: ScheduleRowUsage;
   enabled: boolean;
   selected?: boolean;
   onClick: () => void;
@@ -116,7 +117,7 @@ export function ScheduleRowShell({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-4">
-          {inlineUsage(usage)}
+          {usage ? inlineUsage(usage) : null}
           <ChevronRight className="h-4 w-4 text-[var(--content-tertiary)]" />
         </div>
       </button>

@@ -16,7 +16,7 @@ import {
   listWatchers,
   updateWatcher,
 } from "../../watcher/watcher-store.js";
-import { LOCAL_PRINCIPALS } from "../auth/route-policy.js";
+import { ACTOR_PRINCIPALS, LOCAL_PRINCIPALS } from "../auth/route-policy.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import { parseBody } from "./parse-body.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
@@ -60,6 +60,55 @@ const WatcherDigestParams = z.object({
 
 const WatcherResponse = z.object({}).passthrough();
 
+const WatcherSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  providerId: z.string(),
+  enabled: z.boolean(),
+  pollIntervalMs: z.number(),
+  actionPrompt: z.string(),
+  lastError: z.string().nullable(),
+  lastPollAt: z.number().nullable(),
+  nextPollAt: z.number(),
+});
+
+const WatcherEventSchema = z.object({
+  id: z.string(),
+  summary: z.string(),
+  disposition: z
+    .string()
+    .describe("pending, silent (processed), notify, escalate or error"),
+  llmAction: z
+    .string()
+    .nullable()
+    .describe("What was done with the event, or why processing it failed"),
+  attempts: z.number().describe("Runs that failed to process the event"),
+  retryAt: z
+    .number()
+    .nullable()
+    .describe("When a pending event is tried again, after a failed run"),
+  createdAt: z.number(),
+});
+
+const WatcherListResponse = z.union([
+  z.array(WatcherSchema),
+  z.object({ watcher: WatcherSchema, events: z.array(WatcherEventSchema) }),
+]);
+
+// Store rows are already typed. The local CLI uses the complete records.
+// For app callers Zod strips fields outside the public schema, including
+// provider configuration, sync cursors and raw event payloads.
+function watcherResponse<T>(
+  headers: RouteHandlerArgs["headers"],
+  appSchema: z.ZodType<T>,
+  records: T,
+): T {
+  if (headers?.["x-cadet-principal-type"] === "local") {
+    return records;
+  }
+  return appSchema.parse(records);
+}
+
 // ── Handlers ──────────────────────────────────────────────────────────
 
 export function handleWatcherCreate({ body = {} }: RouteHandlerArgs) {
@@ -96,7 +145,7 @@ export function handleWatcherCreate({ body = {} }: RouteHandlerArgs) {
   });
 }
 
-export function handleWatcherList({ body = {} }: RouteHandlerArgs) {
+export function handleWatcherList({ body = {}, headers }: RouteHandlerArgs) {
   const { watcher_id: watcherId, enabled_only: enabledOnly } = parseBody(
     WatcherListParams,
     body,
@@ -108,13 +157,17 @@ export function handleWatcherList({ body = {} }: RouteHandlerArgs) {
       throw new NotFoundError(`Watcher not found: ${watcherId}`);
     }
     const events = listWatcherEvents({ watcherId, limit: 10 });
-    return { watcher, events };
+    return watcherResponse(headers, WatcherListResponse, { watcher, events });
   }
 
-  return listWatchers({ enabledOnly });
+  return watcherResponse(
+    headers,
+    WatcherListResponse,
+    listWatchers({ enabledOnly }),
+  );
 }
 
-export function handleWatcherUpdate({ body = {} }: RouteHandlerArgs) {
+export function handleWatcherUpdate({ body = {}, headers }: RouteHandlerArgs) {
   const {
     watcher_id: watcherId,
     name,
@@ -159,7 +212,7 @@ export function handleWatcherUpdate({ body = {} }: RouteHandlerArgs) {
     throw new NotFoundError(`Watcher not found: ${watcherId}`);
   }
 
-  return watcher;
+  return watcherResponse(headers, WatcherSchema, watcher);
 }
 
 export function handleWatcherDelete({ body = {} }: RouteHandlerArgs) {
@@ -221,7 +274,7 @@ export const ROUTES: RouteDefinition[] = [
     method: "POST",
     policy: {
       requiredScopes: ["settings.read"],
-      allowedPrincipalTypes: LOCAL_PRINCIPALS,
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
     },
     handler: handleWatcherList,
     summary: "List watchers",
@@ -229,7 +282,7 @@ export const ROUTES: RouteDefinition[] = [
       "List all watchers, or get details for a specific watcher by ID.",
     tags: ["watchers"],
     requestBody: WatcherListParams,
-    responseBody: WatcherResponse,
+    responseBody: WatcherListResponse,
   },
   {
     operationId: "watcher_update",
@@ -237,14 +290,14 @@ export const ROUTES: RouteDefinition[] = [
     method: "POST",
     policy: {
       requiredScopes: ["settings.write"],
-      allowedPrincipalTypes: LOCAL_PRINCIPALS,
+      allowedPrincipalTypes: ACTOR_PRINCIPALS,
     },
     handler: handleWatcherUpdate,
     summary: "Update a watcher",
     description: "Update an existing watcher's configuration.",
     tags: ["watchers"],
     requestBody: WatcherUpdateParams,
-    responseBody: WatcherResponse,
+    responseBody: WatcherSchema,
   },
   {
     operationId: "watcher_delete",

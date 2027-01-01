@@ -1,5 +1,4 @@
 import { Calendar, ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
 
 import { PageEmptyState } from "@/components/page-empty-state";
 import { useTranslation } from "@/i18n";
@@ -37,12 +36,6 @@ export interface SchedulesPanelProps {
   onRebaseProfiles?: () => void;
   /** Display name of the profile the rebase would move schedules onto. */
   defaultProfileLabel?: string;
-  /**
-   * Built-in system schedules (heartbeat, consolidation, memory retrospective),
-   * rendered below the user list so both share one scroll region. Self-hides
-   * when there are no system tasks to show.
-   */
-  systemTasksSlot?: ReactNode;
 }
 
 export function SchedulesPanel({
@@ -62,7 +55,6 @@ export function SchedulesPanel({
   onPastOpenChange,
   onRebaseProfiles,
   defaultProfileLabel,
-  systemTasksSlot,
 }: SchedulesPanelProps) {
   const { t } = useTranslation("schedules");
   const renderScheduleRow = (schedule: Schedule) => (
@@ -115,103 +107,92 @@ export function SchedulesPanel({
       </Collapsible.Root>
     ) : null;
 
-  const renderBody = () => {
-    if (isLoading) {
-      return (
-        <div className="space-y-3">
-          {Array.from({ length: 2 }, (_, i) => (
-            <Skeleton key={i} className="h-12 rounded-md" />
-          ))}
-        </div>
-      );
-    }
-
-    if (isError && recurring.length === 0) {
-      return (
-        <Notice
-          tone="error"
-          actions={
-            <button
-              type="button"
-              onClick={refetch}
-              className="cursor-pointer underline hover:no-underline"
-            >
-              {t("schedulesPanel.retry")}
-            </button>
-          }
-        >
-          {t("schedulesPanel.loadFailed")}
-        </Notice>
-      );
-    }
-
-    if (
-      recurring.length === 0 &&
-      oneTime.length === 0 &&
-      pastOneTime.length === 0
-    ) {
-      return (
-        <PageEmptyState
-          icon={Calendar}
-          title={t("schedulesPanel.emptyTitle")}
-          description={t("schedulesPanel.emptyDescription")}
-          actions={
-            <>
-              <Button variant="primary" size="regular" onClick={onStartNewChat}>
-                {t("schedulesPanel.newConversation")}
-              </Button>
-              <span className="text-body-small-default text-[var(--content-tertiary)]">
-                {t("schedulesPanel.emptyActionsSeparator")}
-              </span>
-              <Button
-                variant="outlined"
-                size="regular"
-                onClick={onCreateSchedule}
-              >
-                {t("schedulesPanel.createSchedule")}
-              </Button>
-            </>
-          }
-        />
-      );
-    }
-
+  if (isLoading) {
     return (
-      <div>
-        {onRebaseProfiles && defaultProfileLabel ? (
-          <div className="mb-1 flex min-w-0 justify-end">
-            <Button
-              variant="outlined"
-              size="compact"
-              onClick={onRebaseProfiles}
-              className="max-w-full truncate"
-            >
-              {t("schedulesPanel.useProfileForAll", {
-                profile: defaultProfileLabel,
-              })}
-            </Button>
-          </div>
-        ) : null}
-        {recurring.map(renderScheduleRow)}
-        {oneTime.length > 0 ? (
-          <>
-            <p className="mt-3 px-2 text-label-small-default text-[var(--content-tertiary)]">
-              {t("schedulesPanel.oneTimeHeading")}
-            </p>
-            {oneTime.map(renderOneTimeRow)}
-          </>
-        ) : null}
-        {pastSection}
+      <div className="space-y-3">
+        {Array.from({ length: 2 }, (_, i) => (
+          <Skeleton key={i} className="h-12 rounded-md" />
+        ))}
       </div>
     );
-  };
+  }
+
+  if (isError && recurring.length === 0) {
+    return (
+      <Notice
+        tone="error"
+        actions={
+          <button
+            type="button"
+            onClick={refetch}
+            className="cursor-pointer underline hover:no-underline"
+          >
+            {t("schedulesPanel.retry")}
+          </button>
+        }
+      >
+        {t("schedulesPanel.loadFailed")}
+      </Notice>
+    );
+  }
+
+  if (
+    recurring.length === 0 &&
+    oneTime.length === 0 &&
+    pastOneTime.length === 0
+  ) {
+    return (
+      <PageEmptyState
+        icon={Calendar}
+        title={t("schedulesPanel.emptyTitle")}
+        description={t("schedulesPanel.emptyDescription")}
+        actions={
+          <>
+            <Button variant="primary" size="regular" onClick={onStartNewChat}>
+              {t("schedulesPanel.newConversation")}
+            </Button>
+            <span className="text-body-small-default text-[var(--content-tertiary)]">
+              {t("schedulesPanel.emptyActionsSeparator")}
+            </span>
+            <Button
+              variant="outlined"
+              size="regular"
+              onClick={onCreateSchedule}
+            >
+              {t("schedulesPanel.createSchedule")}
+            </Button>
+          </>
+        }
+      />
+    );
+  }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      {renderBody()}
-      {systemTasksSlot ? (
-        <div className="mt-[var(--app-spacing-lg)]">{systemTasksSlot}</div>
+    <div>
+      {onRebaseProfiles && defaultProfileLabel ? (
+        <div className="mb-1 flex min-w-0 justify-end">
+          <Button
+            variant="outlined"
+            size="compact"
+            onClick={onRebaseProfiles}
+            className="max-w-full truncate"
+          >
+            {t("schedulesPanel.useProfileForAll", {
+              profile: defaultProfileLabel,
+            })}
+          </Button>
+        </div>
       ) : null}
+      {recurring.map(renderScheduleRow)}
+      {oneTime.length > 0 ? (
+        <>
+          <p className="mt-3 px-2 text-label-small-default text-[var(--content-tertiary)]">
+            {t("schedulesPanel.oneTimeHeading")}
+          </p>
+          {oneTime.map(renderOneTimeRow)}
+        </>
+      ) : null}
+      {pastSection}
     </div>
   );
 }

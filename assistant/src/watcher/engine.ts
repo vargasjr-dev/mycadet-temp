@@ -7,7 +7,11 @@
  * notifications (see `runtime/background-job-runner.ts`).
  */
 
-import { runBackgroundJob } from "../runtime/background-job-runner.js";
+import { hasToolInvocations } from "../persistence/tool-usage-store.js";
+import {
+  runBackgroundJob,
+  type RunBackgroundJobResult,
+} from "../runtime/background-job-runner.js";
 import type { UntrustedContentSource } from "../security/untrusted-content.js";
 import {
   escapeContentBoundaries,
@@ -18,6 +22,7 @@ import { truncate } from "../util/truncate.js";
 import {
   MAX_CONSECUTIVE_ERRORS,
   WATCHER_EVENT_PAYLOAD_MAX_CHARS,
+  WATCHER_EVENT_RETRY_DELAYS_MS,
   WATCHER_EVENT_SUMMARY_MAX_CHARS,
   WATCHER_JOB_TIMEOUT_MS,
   WATCHER_PAYLOAD_TEXT_MAX_CHARS,
@@ -30,7 +35,9 @@ import {
   disableWatcher,
   failWatcherPoll,
   getPendingEvents,
+  getWatcher,
   insertWatcherEvent,
+  scheduleEventRetry,
   setWatcherConversationId,
   skipWatcherPoll,
   updateEventDisposition,
@@ -184,6 +191,18 @@ function renderFencedEvents(
     sourceDetail: providerId,
     maxChars: events.length * PER_EVENT_CEILING_CHARS + 1_024,
   });
+}
+
+/**
+ * Whether a failed run can be repeated without doing anything twice. A run
+ * that called a tool may already have sent a message or a notification, and a
+ * run that timed out is still going in the background.
+ */
+function isSafeToRetry(result: RunBackgroundJobResult): boolean {
+  return (
+    result.errorKind !== "timeout" &&
+    (result.conversationId === "" || !hasToolInvocations(result.conversationId))
+  );
 }
 
 /**
@@ -352,7 +371,12 @@ export async function runWatchersOnce(
   // background conversation per tick via `runBackgroundJob`, which
   // applies a timeout and surfaces failures as `activity.failed`
   // notifications on the notification inbox.
-  for (const watcher of claimed) {
+  for (const { id } of claimed) {
+    // A poll can take long enough for the user to pause or edit the watcher.
+    const watcher = getWatcher(id);
+    if (!watcher?.enabled) {
+      continue;
+    }
     const pendingEvents = getPendingEvents(watcher.id);
     if (pendingEvents.length === 0) {
       continue;
@@ -426,6 +450,11 @@ export async function runWatchersOnce(
       },
     });
 
+    // Nothing ran, so the events stay pending for a later tick.
+    if (result.skipReason) {
+      continue;
+    }
+
     // Persist the per-tick conversation id so downstream surfaces (UI,
     // store reads) can link back to the most recent watcher run. Skip
     // persistence when the runner failed before bootstrap (conversationId
@@ -451,12 +480,15 @@ export async function runWatchersOnce(
         },
         "Failed to process watcher events",
       );
+      const error = result.error?.message ?? "Unknown error";
+      const retryable = isSafeToRetry(result);
       for (const event of pendingEvents) {
-        updateEventDisposition(
-          event.id,
-          "error",
-          result.error?.message ?? "Unknown error",
-        );
+        const delay = WATCHER_EVENT_RETRY_DELAYS_MS[event.attempts];
+        if (retryable && delay !== undefined) {
+          scheduleEventRetry(event, Date.now() + delay, error);
+        } else {
+          updateEventDisposition(event.id, "error", error);
+        }
       }
     }
   }
