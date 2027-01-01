@@ -599,12 +599,29 @@
   "documentReopenLink": {
     "openAria": "打开 {name}"
   },
+  "documentHistoryPanel": {
+    "title": "版本历史",
+    "closeAria": "关闭版本历史",
+    "backAria": "返回所有版本",
+    "loading": "正在加载版本…",
+    "loadFailed": "无法加载版本历史。",
+    "empty": "还没有更早的版本。你或你的助手修改此文档时会保存一个版本。",
+    "beforeYourEdit": "你编辑之前",
+    "beforeAssistantEdit": "助手编辑之前",
+    "previewFailed": "无法加载此版本。",
+    "sameAsNow": "此版本与当前文档相同。",
+    "changesSince": "自此版本以来的更改",
+    "restore": "恢复此版本",
+    "restored": "已恢复 {when} 的版本。被替换的文本已保存在历史中。",
+    "restoreFailed": "无法恢复此版本。"
+  },
   "documentViewerContainer": {
     "close": "关闭",
     "closeDocumentAria": "关闭文档",
     "comments": "评论",
     "commentsWithOpenCount": "{count, plural, other {评论，# 条未解决}}",
     "export": "导出",
+    "history": "版本历史",
     "menuAria": "文档选项",
     "rename": "重命名",
     "renameFailed": "无法重命名文档。",

@@ -615,12 +615,29 @@
   "documentReopenLink": {
     "openAria": "Abrir {name}"
   },
+  "documentHistoryPanel": {
+    "title": "Historial de versiones",
+    "closeAria": "Cerrar el historial de versiones",
+    "backAria": "Volver a todas las versiones",
+    "loading": "Cargando versiones…",
+    "loadFailed": "No se pudo cargar el historial de versiones.",
+    "empty": "Aún no hay versiones anteriores. Se guarda una versión cuando tú o tu asistente cambian este documento.",
+    "beforeYourEdit": "Antes de tu edición",
+    "beforeAssistantEdit": "Antes de una edición del asistente",
+    "previewFailed": "No se pudo cargar esta versión.",
+    "sameAsNow": "Esta versión coincide con el documento actual.",
+    "changesSince": "Cambios desde esta versión",
+    "restore": "Restaurar esta versión",
+    "restored": "Se restauró la versión de {when}. El texto que reemplazó se guarda en el historial.",
+    "restoreFailed": "No se pudo restaurar esta versión."
+  },
   "documentViewerContainer": {
     "close": "Cerrar",
     "closeDocumentAria": "Cerrar documento",
     "comments": "Comentarios",
     "commentsWithOpenCount": "{count, plural, one {Comentarios, # abierto} other {Comentarios, # abiertos}}",
     "export": "Exportar",
+    "history": "Historial de versiones",
     "menuAria": "Opciones del documento",
     "rename": "Cambiar nombre",
     "renameFailed": "No se pudo cambiar el nombre del documento.",

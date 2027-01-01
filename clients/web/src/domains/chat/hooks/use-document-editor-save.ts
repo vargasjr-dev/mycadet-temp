@@ -307,6 +307,34 @@ export function useDocumentEditorSave({
     [recordContent],
   );
 
+  /**
+   * A state the server now holds that did not come through the `content`
+   * prop, such as a restored version. It is applied the way an incoming
+   * body is: after any pending save, merged into local edits. A changed title
+   * is reported through `onRenamed` so the caller holding the name adopts it.
+   */
+  const adoptSnapshot = useCallback(
+    (snapshot: DocumentEditorSnapshot) => {
+      if (!mountedRef.current) {
+        return;
+      }
+      const deferred = { ...deferredSnapshotRef.current };
+      for (const field of ["content", "title"] as const) {
+        if (snapshot[field] === latestRef.current[field]) {
+          delete deferred[field];
+        } else {
+          deferred[field] = snapshot[field];
+        }
+      }
+      deferredSnapshotRef.current = deferred;
+      if (deferred.title !== undefined) {
+        callbacksRef.current.onRenamed?.(deferred.title);
+      }
+      applyDeferredSnapshot();
+    },
+    [applyDeferredSnapshot],
+  );
+
   const rename = useCallback(
     (nextTitle: string) => {
       const next = nextTitle.trim();
@@ -356,6 +384,7 @@ export function useDocumentEditorSave({
     title,
     changeContent,
     acceptMergedContent,
+    adoptSnapshot,
     rename,
     flushPendingSave,
     beginSendPreparation,

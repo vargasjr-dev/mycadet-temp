@@ -30,6 +30,7 @@ import {
   Download,
   Ellipsis,
   FileText,
+  History,
   Loader2,
   MessageSquareQuote,
   MessageSquareText,
@@ -55,9 +56,16 @@ import type { CommentAnchor } from "@/domains/chat/utils/tiptap-position-map";
 import { documentsGetQueryKey } from "@/generated/daemon/@tanstack/react-query.gen";
 import type { DocumentsByIdCommentsPostResponse } from "@/generated/daemon/types.gen";
 import {
+  documentRevisionsQueryKey,
+  restoreDocumentRevision,
+  type DocumentRevision,
+} from "@/domains/chat/hooks/use-document-revisions";
+import { formatRelativeDate } from "@/utils/format-date";
+import {
   DocumentCommentPanel,
   type DocumentCommentPanelHandle,
 } from "./document-comment-panel";
+import { DocumentHistoryPanel } from "./document-history-panel";
 
 // Tiptap + ProseMirror pull in ~600 kB of editor code that's only needed
 // when a document is opened. Splitting it out keeps the main bundle lean.
@@ -159,7 +167,11 @@ function DocumentViewerContent({
     title: documentName,
   };
 
-  const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
+  // The comments and the version history share the space beside the editor.
+  const [sidePanel, setSidePanel] = useState<"comments" | "history" | null>(
+    null,
+  );
+  const commentsPanelOpen = sidePanel === "comments";
   const [textSelection, setTextSelection] = useState<TextSelection | null>(
     null,
   );
@@ -176,6 +188,8 @@ function DocumentViewerContent({
   // from the editor's live markdown rather than the documents list, so it
   // counts what is on screen while it is being typed.
   const [wordCount, setWordCount] = useState(() => markdownWordCount(content));
+  // The body on screen, which the version history compares a version with.
+  const [liveContent, setLiveContent] = useState(content);
 
   const commentPanelRef = useRef<DocumentCommentPanelHandle>(null);
   const {
@@ -186,6 +200,7 @@ function DocumentViewerContent({
     title,
     changeContent,
     acceptMergedContent,
+    adoptSnapshot,
     rename,
     flushPendingSave,
     beginSendPreparation,
@@ -214,6 +229,7 @@ function DocumentViewerContent({
     (markdown: string) => {
       if (changeContent(markdown)) {
         setWordCount(markdownWordCount(markdown));
+        setLiveContent(markdown);
       }
     },
     [changeContent],
@@ -223,6 +239,7 @@ function DocumentViewerContent({
     (markdown: string) => {
       acceptMergedContent(markdown);
       setWordCount(markdownWordCount(markdown));
+      setLiveContent(markdown);
     },
     [acceptMergedContent],
   );
@@ -233,6 +250,7 @@ function DocumentViewerContent({
   if (countedContent !== editorContent) {
     setCountedContent(editorContent);
     setWordCount(markdownWordCount(editorContent));
+    setLiveContent(editorContent);
   }
 
   // Clear inline comment state when panel closes (but keep text selection
@@ -353,7 +371,7 @@ function DocumentViewerContent({
           anchorText: textSelection.text,
         });
         setTextSelection(null);
-        setCommentsPanelOpen(true);
+        setSidePanel("comments");
         await refreshComments();
       } finally {
         setAddingInlineComment(false);
@@ -367,8 +385,42 @@ function DocumentViewerContent({
   // -------------------------------------------------------------------------
 
   const toggleComments = useCallback(() => {
-    setCommentsPanelOpen((prev) => !prev);
+    setSidePanel((prev) => (prev === "comments" ? null : "comments"));
   }, []);
+
+  // -------------------------------------------------------------------------
+  // Version history
+  // -------------------------------------------------------------------------
+
+  const handleRestore = useCallback(
+    async (revision: DocumentRevision) => {
+      try {
+        // Save what is on screen first, so the server keeps it as a version.
+        await flushPendingSave();
+        const restored = await restoreDocumentRevision(
+          assistantId,
+          surfaceId,
+          revision.revision,
+        );
+        adoptSnapshot({ title: restored.title, content: restored.content });
+        toast.success(
+          t("documentHistoryPanel.restored", {
+            when: formatRelativeDate(
+              new Date(revision.createdAt).toISOString(),
+            ),
+          }),
+        );
+      } catch (error) {
+        toast.error(t("documentHistoryPanel.restoreFailed"));
+        throw error;
+      } finally {
+        void queryClient.invalidateQueries({
+          queryKey: documentRevisionsQueryKey(assistantId, surfaceId),
+        });
+      }
+    },
+    [assistantId, surfaceId, flushPendingSave, adoptSnapshot, queryClient, t],
+  );
 
   // -------------------------------------------------------------------------
   // Rename
@@ -473,6 +525,11 @@ function DocumentViewerContent({
               label={t("documentViewerContainer.rename")}
               onSelect={() => setRenameOpen(true)}
             />
+            <ActionMenu.Item
+              icon={History}
+              label={t("documentViewerContainer.history")}
+              onSelect={() => setSidePanel("history")}
+            />
             {onExport ? (
               <ActionMenu.Item
                 icon={Download}
@@ -553,11 +610,23 @@ function DocumentViewerContent({
               surfaceId={surfaceId}
               assistantId={assistantId}
               conversationId={conversationId}
-              onClose={() => setCommentsPanelOpen(false)}
+              onClose={() => setSidePanel(null)}
               onCommentSelect={handleCommentSelect}
               onCommentsLoaded={applyComments}
               onSubmitFeedback={onSubmitFeedback}
               handleRef={commentPanelRef}
+            />
+          </div>
+        ) : null}
+        {sidePanel === "history" ? (
+          <div className="flex @max-2xl:absolute @max-2xl:inset-y-0 @max-2xl:right-0 @max-2xl:z-10 @max-2xl:shadow-[var(--shadow-popover)]">
+            <DocumentHistoryPanel
+              assistantId={assistantId}
+              surfaceId={surfaceId}
+              currentContent={liveContent}
+              restoreDisabled={editingLocked}
+              onClose={() => setSidePanel(null)}
+              onRestore={handleRestore}
             />
           </div>
         ) : null}

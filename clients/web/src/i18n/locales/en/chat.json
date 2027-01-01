@@ -622,12 +622,29 @@
   "documentReopenLink": {
     "openAria": "Open {name}"
   },
+  "documentHistoryPanel": {
+    "title": "Version history",
+    "closeAria": "Close version history",
+    "backAria": "Back to all versions",
+    "loading": "Loading versions…",
+    "loadFailed": "Could not load the version history.",
+    "empty": "No earlier versions yet. A version is saved when you or your assistant change this document.",
+    "beforeYourEdit": "Before your edit",
+    "beforeAssistantEdit": "Before an assistant edit",
+    "previewFailed": "Could not load this version.",
+    "sameAsNow": "This version matches the document as it is now.",
+    "changesSince": "Changes since this version",
+    "restore": "Restore this version",
+    "restored": "Restored the version from {when}. The text it replaced is saved in the history.",
+    "restoreFailed": "Could not restore this version."
+  },
   "documentViewerContainer": {
     "close": "Close",
     "closeDocumentAria": "Close document",
     "comments": "Comments",
     "commentsWithOpenCount": "{count, plural, one {Comments, # open} other {Comments, # open}}",
     "export": "Export",
+    "history": "Version history",
     "menuAria": "Document options",
     "rename": "Rename",
     "renameFailed": "Could not rename the document.",
