@@ -440,6 +440,8 @@ export function createToolExecutor(
       signal: ctx.abortController?.signal,
       allowedToolNames: ctx.allowedToolNames,
       subagentAllowedTools: ctx.subagentAllowedTools,
+      subagentOperations:
+        executionName === "bash" ? allowedSubagentOperations(ctx) : undefined,
       forcePromptSideEffects: ctx.forcePromptSideEffects,
       diskPressureCleanupModeActive: ctx.diskPressureCleanupModeActive,
       toolUseId,
@@ -612,7 +614,7 @@ export function createProxyApprovalCallback(
  * history or explicit preactivation. Without this, their tools are
  * unavailable in fresh conversations until `skill_load` is called.
  */
-export const DEFAULT_PREACTIVATED_SKILL_IDS = ["notifications", "subagent"];
+export const DEFAULT_PREACTIVATED_SKILL_IDS = ["notifications"];
 
 // ── Conditional tool sets ────────────────────────────────────────────
 
@@ -900,61 +902,28 @@ export function isToolActiveForContext(
   return true;
 }
 
-/**
- * Every name a turn has to reach before it can spawn a subagent.
- *
- * The spawn tool ships inside the bundled `subagent` skill, so it is never
- * called by name: `skill_load` activates the skill and `skill_execute`
- * dispatches to `subagent_spawn` inside it, which the executor gates as the
- * resolved inner tool. All three are therefore required: any one of them
- * missing leaves no callable path to a subagent.
- */
-const SUBAGENT_SPAWN_PATH_TOOL_NAMES = [
-  "skill_load",
-  "skill_execute",
-  "subagent_spawn",
-] as const;
-
-/**
- * Whether this turn could actually spawn a subagent, read off the resolved
- * tool surface rather than assumed.
- *
- * Answers yes only when the whole dispatch path is callable: the skill loader,
- * the dispatcher, and the spawn tool the dispatcher resolves to. Each name runs
- * through {@link isToolActiveForContext}, so a turn with tools disabled, a
- * read-only subagent pass, or a wire-scoped background run whose `allowedTools`
- * omits one of them all answer no, as does a workspace `tools.exclude` entry.
- *
- * The system prompt's delegation guidance gates on this: telling a turn to hand
- * work to subagents it cannot spawn invites it to defer work it must do inline.
- */
-export function canSpawnSubagentsForTurn(ctx: Conversation): boolean {
-  let excluded: ReadonlySet<string>;
-  try {
-    excluded = new Set(getConfig().tools.exclude);
-  } catch {
-    excluded = new Set<string>();
+// Bash is the transport. Each operation still needs its own permission,
+// including when a background turn enforces its allowlist only at execution.
+function allowedSubagentOperations(ctx: Conversation): Set<string> {
+  const granted = new Set<string>();
+  const excluded = new Set(getConfig().tools.exclude);
+  const permitted = (name: string) =>
+    !excluded.has(name) &&
+    (!ctx.subagentAllowedTools || ctx.subagentAllowedTools.has(name)) &&
+    isToolActiveForContext(name, ctx);
+  if (ctx.subagentDenySideEffects || !permitted("bash")) {
+    return granted;
   }
-  // A run carrying an allowlist is checked against it here whatever its gate
-  // mode. `isToolActiveForContext` skips the allowlist under
-  // `subagentToolGateMode === "execution"` by design, because that mode keeps
-  // the full surface on the wire for cache parity and rejects the call in the
-  // executor instead. That is the right answer to "is this tool on the wire"
-  // and the wrong one to "could this turn actually spawn": the memory
-  // retrospective wake runs in execution mode with an allowlist that names
-  // `skill_load` but neither the dispatcher nor the spawn tool, so a spawn is
-  // denied at execution. A wake replaying its source's recorded surface
-  // renders the source's delegation state in place of this answer
-  // (`Conversation.delegateIndependentTasksReplay`): a denied spawn attempt
-  // costs one tool error, a system prompt that differs from the source's
-  // costs the whole cached prefix behind it.
-  const allowlist = ctx.subagentAllowedTools;
-  return SUBAGENT_SPAWN_PATH_TOOL_NAMES.every(
-    (name) =>
-      !excluded.has(name) &&
-      (allowlist === undefined || allowlist.has(name)) &&
-      isToolActiveForContext(name, ctx),
-  );
+  for (const action of ["spawn", "status", "read", "abort", "message"]) {
+    if (permitted(`subagent_${action}`)) {
+      granted.add(action);
+    }
+  }
+  return granted;
+}
+
+export function canSpawnSubagentsForTurn(ctx: Conversation): boolean {
+  return allowedSubagentOperations(ctx).has("spawn");
 }
 
 /**

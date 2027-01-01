@@ -5,7 +5,6 @@ import { z } from "zod";
 import {
   beyondCapOtherParent,
   beyondCapParent,
-  findTool,
   injectSubagent,
   makeContext,
   reusedLabel,
@@ -16,20 +15,13 @@ import { upsertSubagentRecord } from "../../persistence/subagent-store.js";
 import { getSubagentManager } from "../../subagent/manager.js";
 import { executeSubagentStatus } from "./status.js";
 
-test("status tool has correct definition", () => {
-  const def = findTool("subagent_status");
-  expect(def).toBeDefined();
-  expect(def.input_schema.required).toEqual([]);
-  expect(def.input_schema.properties.label).toBeDefined();
-});
-
 test("status returns empty when no subagents", async () => {
   const result = await executeSubagentStatus(
     {},
     makeContext("nonexistent-session"),
   );
   expect(result.isError).toBe(false);
-  expect(result.content).toContain("No subagents found");
+  expect(JSON.parse(result.content)).toEqual([]);
 });
 
 test("status returns error for unknown subagent_id", async () => {

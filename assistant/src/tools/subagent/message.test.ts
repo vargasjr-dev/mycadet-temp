@@ -1,19 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  findTool,
   injectSubagent,
   makeContext,
 } from "../../__tests__/helpers/subagent-tools.js";
 import { getSubagentManager } from "../../subagent/manager.js";
 import { executeSubagentMessage } from "./message.js";
-
-test("message tool has correct definition", () => {
-  const def = findTool("subagent_message");
-  expect(def).toBeDefined();
-  expect(def.input_schema.required).toEqual(["content"]);
-  expect(def.input_schema.properties.label).toBeDefined();
-});
 
 test("message returns error for unknown subagent_id", async () => {
   const result = await executeSubagentMessage(

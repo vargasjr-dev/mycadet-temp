@@ -7,7 +7,6 @@ import {
   SUBAGENT_READ_STILL_PROCESSING,
   SUBAGENT_STATS_UNAVAILABLE,
 } from "../../subagent/types.js";
-import { bundledToolInputMisuseMessage } from "../shared/input-misuse.js";
 import { invalidToolInputResult } from "../shared/zod-tool-schema.js";
 import type { ToolContext, ToolExecutionResult } from "../types.js";
 import {
@@ -47,22 +46,12 @@ function statsFooter(subagentId: string, settled: boolean): string {
 // `last_n` is deliberately UNDECLARED (loose passthrough): the executor's
 // typeof-guarded read below ignores it when malformed — including non-integer
 // numbers the advertised `integer` type wouldn't admit.
-export const subagentReadInputSchema = subagentRefInputSchema;
+const subagentReadInputSchema = subagentRefInputSchema;
 
 export async function executeSubagentRead(
   input: Record<string, unknown>,
   context: ToolContext,
 ): Promise<ToolExecutionResult> {
-  // File-reader keys and misspellings of `subagent_id` name a wrong-tool or
-  // wrong-parameter call, so they get the redirect rather than the generic
-  // '"subagent_id" or "label" is required'. `createSkillTool` runs the same
-  // check for calls the manifest validator rejects before they reach here.
-  // This executor backs the bundled subagent skill, so the bundled table is
-  // the right one to consult.
-  const misuse = bundledToolInputMisuseMessage("subagent_read", input);
-  if (misuse) {
-    return { content: misuse, isError: true };
-  }
   const parsedInput = subagentReadInputSchema.safeParse(input);
   if (!parsedInput.success) {
     return invalidToolInputResult("subagent_read", parsedInput.error);

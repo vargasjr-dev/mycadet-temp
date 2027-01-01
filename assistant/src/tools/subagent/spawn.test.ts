@@ -6,7 +6,6 @@ import { z } from "zod";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import {
-  findTool,
   injectSubagent,
   makeContext,
 } from "../../__tests__/helpers/subagent-tools.js";
@@ -565,14 +564,6 @@ setConfig("llm", BASE_LLM_CONFIG);
 
 beforeAll(() => {
   createConversation({ id: "sess-isolation" });
-});
-
-test("spawn tool has correct definition", () => {
-  const def = findTool("subagent_spawn");
-  expect(def).toBeDefined();
-  expect(def.input_schema.required).toEqual(["label", "objective"]);
-  expect(def.input_schema.properties.inference_profile).toBeDefined();
-  expect(def.input_schema.properties.confirm_repeat.type).toBe("boolean");
 });
 
 test("spawn returns error when no sendToClient", async () => {
@@ -1219,7 +1210,7 @@ describe("Subagent spawn repeat-loop guard", () => {
       "3 near-identical subagents already completed in this conversation in the last 24 hours",
     );
     expect(result.content).toContain("about $3.75");
-    expect(result.content).toContain("confirm_repeat: true");
+    expect(result.content).toContain("--confirm-repeat");
   });
 
   test("the assistant-wide threshold catches a repeat spread across conversations", async () => {
@@ -1300,7 +1291,7 @@ describe("Subagent spawn repeat-loop guard", () => {
         r.content.includes("already running in this conversation"),
       );
       expect(held).toHaveLength(1);
-      expect(held[0]!.content).toContain("confirm_repeat");
+      expect(held[0]!.content).toContain("--confirm-repeat");
     } finally {
       manager.spawn = originalSpawn;
     }
@@ -1359,8 +1350,8 @@ describe("Subagent spawn repeat-loop guard", () => {
     );
     expect(result.content).toContain("none of them has returned yet");
     // Nothing has been produced, so the caller must not be sent reading.
-    expect(result.content).not.toContain("subagent_read");
-    expect(result.content).toContain("confirm_repeat: true");
+    expect(result.content).not.toContain("assistant subagent read");
+    expect(result.content).toContain("--confirm-repeat");
   });
 
   test("a single in-flight copy is not a loop", async () => {
@@ -1412,7 +1403,7 @@ describe("Subagent spawn repeat-loop guard", () => {
     expect(result.content).toContain(
       "3 near-identical subagents already completed in this conversation",
     );
-    expect(result.content).toContain("subagent_read");
+    expect(result.content).toContain("assistant subagent read");
   });
 
   test("confirm_repeat spawns past the in-flight guard too", async () => {
@@ -1757,22 +1748,6 @@ describe("Subagent role-based spawn", () => {
       manager.spawn = originalSpawn;
     }
   });
-
-  test("spawn tool definition takes role as an unconstrained string", () => {
-    const def = findTool("subagent_spawn");
-    expect(def).toBeDefined();
-    expect(def.input_schema.properties.role).toBeDefined();
-    expect(def.input_schema.properties.role.type).toBe("string");
-    // Manifest validation runs ahead of the executor, so an enum here would
-    // reject the legacy names and personas `resolveSubagentRole` handles. The
-    // two types are named in the description instead.
-    expect(def.input_schema.properties.role.enum).toBeUndefined();
-    for (const type of ["researcher", "builder"]) {
-      expect(def.input_schema.properties.role.description).toContain(type);
-    }
-    // role is not required
-    expect(def.input_schema.required).not.toContain("role");
-  });
 });
 
 // ── Output contract ─────────────────────────────────────────────────
@@ -2021,17 +1996,5 @@ describe("Subagent output contract", () => {
       "builder",
     );
     expect(prompt).toContain("Your deliverable is the artifact itself.");
-  });
-
-  test("spawn tool definition declares output_contract", () => {
-    const def = findTool("subagent_spawn");
-    expect(def.input_schema.properties.output_contract).toBeDefined();
-    expect(def.input_schema.properties.output_contract.type).toBe("string");
-    expect(def.input_schema.properties.output_contract.enum).toEqual([
-      "report",
-      "verdict",
-      "artifact",
-    ]);
-    expect(def.input_schema.required).not.toContain("output_contract");
   });
 });

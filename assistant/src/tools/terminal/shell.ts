@@ -9,6 +9,7 @@ import { wakeAgentForOpportunity } from "../../runtime/agent-wake.js";
 import { broadcastMessage } from "../../runtime/assistant-event-hub.js";
 import { conversationRevealNonce } from "../../runtime/reveal-nonce.js";
 import { redactSecrets } from "../../security/secret-scanner.js";
+import { bindSubagentShell } from "../../subagent/cli-context.js";
 import {
   terminateProcessTree,
   watchShellProcessStart,
@@ -546,7 +547,11 @@ export const shellTool = {
     // -----------------------------------------------------------------------
     // Foreground mode: await the process and return its output.
     // -----------------------------------------------------------------------
-    return await new Promise<ToolExecutionResult>((resolve) => {
+    const binding = bindSubagentShell(context);
+    if (binding) {
+      env.__CADET_SUBAGENT_CALL = binding.handle;
+    }
+    return new Promise<ToolExecutionResult>((resolve) => {
       let timedOut = false;
       const startedAt = Date.now();
 
@@ -639,7 +644,7 @@ export const shellTool = {
           isError: true,
         });
       });
-    });
+    }).finally(() => binding?.close());
   },
 } satisfies ToolDefinition;
 

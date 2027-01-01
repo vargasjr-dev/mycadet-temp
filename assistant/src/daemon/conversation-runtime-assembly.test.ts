@@ -2829,7 +2829,7 @@ describe("buildSubagentStatusBlock", () => {
     expect(block).toContain("</active_subagents>");
     expect(block).toContain('[running] "research-auth" (abc-123)');
     expect(block).toContain("elapsed:");
-    expect(block).toContain("subagent_read");
+    expect(block).toContain("assistant subagent read");
   });
 
   test("formats pending subagent without elapsed time for terminal", () => {

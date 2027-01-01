@@ -4,7 +4,6 @@ import { seedHistory } from "../../__tests__/helpers/conversation-history.js";
 import {
   beyondCapOtherParent,
   beyondCapParent,
-  findTool,
   injectSubagent,
   liveToolStats,
   makeContext,
@@ -27,16 +26,6 @@ function seedOutput(
     rows.map((row, index) => ({ ...row, id: id + "-" + index })),
   );
 }
-
-test("read tool has correct definition", () => {
-  const def = findTool("subagent_read");
-  expect(def).toBeDefined();
-  expect(def.input_schema.required).toEqual([]);
-  expect(def.input_schema.properties.label).toBeDefined();
-  expect(def.input_schema.properties.last_n.type).toBe("integer");
-  expect(def.description).toContain("NOT a file reader");
-  expect(def.description).toContain("file_read");
-});
 
 test("read returns error when missing subagent_id", async () => {
   const result = await executeSubagentRead({}, makeContext("sess-1"));
@@ -828,57 +817,5 @@ describe("Subagent read while a queued follow-up turn is still in flight", () =>
     expect(result.content).toBe(
       "Ran to completion.\n\n[stats: 1 tool call, 1 succeeded, files written via file_write/file_edit: 0]",
     );
-  });
-});
-
-// ── Read tool misuse redirects ──────────────────────────────────────
-
-describe("Subagent read tool misuse", () => {
-  for (const key of ["path", "file", "filename"]) {
-    test(`read redirects a "${key}" param to file_read`, async () => {
-      const result = await executeSubagentRead(
-        { [key]: "/tmp/notes.md" },
-        makeContext("misuse-sess"),
-      );
-      expect(result.isError).toBe(true);
-      expect(result.content).toContain("it does not read files");
-      expect(result.content).toContain("Use file_read for files");
-      expect(result.content).toContain("Pass subagent_id or label here");
-    });
-  }
-
-  for (const key of ["subagentId", "agent_id"]) {
-    test(`read names "${key}" as an unknown parameter`, async () => {
-      const result = await executeSubagentRead(
-        { [key]: "some-id" },
-        makeContext("misuse-sess"),
-      );
-      expect(result.isError).toBe(true);
-      expect(result.content).toBe(
-        "Unknown parameter. Use subagent_id (snake_case) or label.",
-      );
-    });
-  }
-
-  test("a file-reader key wins over the misnamed-id message", async () => {
-    const result = await executeSubagentRead(
-      { path: "/tmp/notes.md", subagentId: "some-id" },
-      makeContext("misuse-sess"),
-    );
-    expect(result.isError).toBe(true);
-    expect(result.content).toContain("it does not read files");
-  });
-
-  test("a correctly named read is untouched by the misuse checks", async () => {
-    const manager = getSubagentManager();
-    const subagentId = "misuse-untouched-1";
-    injectSubagent(manager, subagentId, "misuse-sess", "running");
-
-    const result = await executeSubagentRead(
-      { subagent_id: subagentId },
-      makeContext("misuse-sess"),
-    );
-    expect(result.isError).toBe(false);
-    expect(result.content).toContain("still running");
   });
 });

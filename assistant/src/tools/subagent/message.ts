@@ -9,7 +9,7 @@ import {
 import type { ToolContext, ToolExecutionResult } from "../types.js";
 import { resolveSubagentId, subagentRefInputSchema } from "./resolve.js";
 
-export const subagentMessageInputSchema = z.looseObject({
+const subagentMessageInputSchema = z.looseObject({
   ...subagentRefInputSchema.shape,
   content: nullAsOmitted(z.string()),
 });

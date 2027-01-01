@@ -671,7 +671,7 @@ export function buildSubagentStatusBlock(
   }
   lines.push(
     "",
-    "Use subagent_read to retrieve output from completed/failed subagents.",
+    "Use assistant subagent read to retrieve output from completed/failed subagents.",
     "</active_subagents>",
   );
   return lines.join("\n");

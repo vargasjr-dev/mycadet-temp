@@ -1,19 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  findTool,
   injectSubagent,
   makeContext,
 } from "../../__tests__/helpers/subagent-tools.js";
 import { getSubagentManager } from "../../subagent/manager.js";
 import { executeSubagentAbort } from "./abort.js";
-
-test("abort tool has correct definition", () => {
-  const def = findTool("subagent_abort");
-  expect(def).toBeDefined();
-  expect(def.input_schema.required).toEqual([]);
-  expect(def.input_schema.properties.label).toBeDefined();
-});
 
 test("abort returns error for unknown subagent_id", async () => {
   const result = await executeSubagentAbort(

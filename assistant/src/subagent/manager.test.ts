@@ -278,7 +278,7 @@ describe("SubagentManager abort notification", () => {
 });
 
 describe("SubagentManager notifyParent (via runSubagent)", () => {
-  test("completed subagent notifies parent to use subagent_read", async () => {
+  test("completed subagent notifies parent to use assistant subagent read", async () => {
     registerNotificationParent();
     const manager = new SubagentManager();
     const subagentId = "sub-1";
@@ -306,7 +306,9 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     expect(capturedNotifications[0].message).toContain(
       '[Subagent "Test subagent" completed]',
     );
-    expect(capturedNotifications[0].message).toContain("subagent_read");
+    expect(capturedNotifications[0].message).toContain(
+      "assistant subagent read",
+    );
 
     manager["stopSweep"]();
   });
@@ -452,7 +454,7 @@ describe("SubagentManager notifyParent (via runSubagent)", () => {
     expect(state.stats).toEqual({ calls: 2, succeeded: 2, filesWritten: 0 });
     // Quoting it in a message that is never rewritten would under-report the
     // queued turn permanently, so the deferred notification quotes nothing and
-    // sends the parent to subagent_read instead.
+    // sends the parent to assistant subagent read instead.
     expect(capturedNotifications[0].message).toContain(
       "Queued follow-up guidance is still being processed",
     );
@@ -631,7 +633,7 @@ describe("SubagentManager abortAllForParent", () => {
 
     // The parent conversation lives on (stop/eviction/rebuild), so every
     // child stays tracked: aborted ones as terminal metadata, and the
-    // completed one still readable via subagent_read.
+    // completed one still readable via assistant subagent read.
     expect(manager.getState("sub-1")?.status).toBe("aborted");
     expect(manager.getState("sub-2")?.status).toBe("aborted");
     expect(manager.getState("sub-3")?.status).toBe("completed");
@@ -985,7 +987,7 @@ describe("SubagentManager terminal disposal", () => {
     manager.abortAllForParent("parent-sess-1");
 
     // The completed child's result must remain resolvable by id and by label
-    // so the parent can still subagent_read it after the cancel.
+    // so the parent can still assistant subagent read it after the cancel.
     expect(manager.getState("sub-done")?.status).toBe("completed");
     expect(
       manager.getByLabel("Test subagent", "parent-sess-1")?.config.id,
@@ -2102,8 +2104,8 @@ describe("buildSubagentTerminalMessage", () => {
     expect(msg).toContain("Competitor X charges $20/mo.");
     expect(msg).toContain("completed — result below");
     expect(msg).toContain("Incorporate this into your reply");
-    // The whole point: no subagent_read round-trip, nothing left to re-spawn.
-    expect(msg).not.toContain("subagent_read");
+    // The whole point: no assistant subagent read round-trip, nothing left to re-spawn.
+    expect(msg).not.toContain("assistant subagent read");
     expect(msg).not.toContain("re-spawn");
   });
 
@@ -2119,10 +2121,10 @@ describe("buildSubagentTerminalMessage", () => {
 
     expect(msg).toContain("Internal findings.");
     expect(msg).toContain("internally");
-    expect(msg).not.toContain("subagent_read");
+    expect(msg).not.toContain("assistant subagent read");
   });
 
-  test("falls back to a subagent_read pointer when there is no final text", () => {
+  test("falls back to a assistant subagent read pointer when there is no final text", () => {
     const msg = buildSubagentTerminalMessage({
       label: "empty-run",
       subagentId: "sa-3",
@@ -2133,11 +2135,11 @@ describe("buildSubagentTerminalMessage", () => {
     });
 
     expect(msg).toContain("produced no final text");
-    expect(msg).toContain('subagent_read with subagent_id "sa-3"');
-    expect(msg).not.toContain("last_n");
+    expect(msg).toContain('assistant subagent read "sa-3"');
+    expect(msg).not.toContain("--last-n");
   });
 
-  test("fork fallback points at last_n: 1 and keeps it internal", () => {
+  test("fork fallback points at --last-n 1 and keeps it internal", () => {
     const msg = buildSubagentTerminalMessage({
       label: "empty-fork",
       subagentId: "sa-4",
@@ -2147,7 +2149,7 @@ describe("buildSubagentTerminalMessage", () => {
       finalText: undefined,
     });
 
-    expect(msg).toContain("last_n: 1");
+    expect(msg).toContain("--last-n 1");
     expect(msg).toContain("Keep the result internal.");
   });
 
@@ -2165,7 +2167,7 @@ describe("buildSubagentTerminalMessage", () => {
     // The snapshot must NOT be inlined — newer queued output is still coming.
     expect(msg).not.toContain("Snapshot answer");
     expect(msg).toContain("Queued follow-up guidance is still being processed");
-    expect(msg).toContain('subagent_read with subagent_id "sa-6"');
+    expect(msg).toContain('assistant subagent read "sa-6"');
   });
 
   test("failure message surfaces the error and discourages auto-retry", () => {
@@ -2212,7 +2214,7 @@ describe("buildSubagentTerminalMessage", () => {
       deniedTools: ["file_write", "file_edit"],
     });
 
-    expect(msg).toContain('subagent_read with subagent_id "sa-8"');
+    expect(msg).toContain('assistant subagent read "sa-8"');
     expect(msg).toContain("attempted file_write, file_edit");
     expect(msg).toContain("does not permit them");
     expect(msg).toContain("re-spawn with a role that includes them");
@@ -2261,7 +2263,7 @@ describe("buildSubagentTerminalMessage", () => {
       stats: { calls: 1, succeeded: 1, filesWritten: 0 },
     });
 
-    expect(msg).toContain('subagent_read with subagent_id "sa-11"');
+    expect(msg).toContain('assistant subagent read "sa-11"');
     // Singular reading for a single call, so the footer never says "1 tool calls".
     expect(msg).toContain(
       "[stats: 1 tool call, 1 succeeded, files written via file_write/file_edit: 0]",
@@ -2340,7 +2342,7 @@ function makeForkState(
 }
 
 describe("Fork completion notifications", () => {
-  test("fork completion notification includes last_n: 1 guidance", async () => {
+  test("fork completion notification includes --last-n 1 guidance", async () => {
     registerNotificationParent();
     const manager = new SubagentManager(captureChild);
     const subagentId = "fork-1";
@@ -2357,7 +2359,7 @@ describe("Fork completion notifications", () => {
     await manager["runSubagent"](subagentId, "Analyze data");
 
     expect(capturedNotifications).toHaveLength(1);
-    expect(capturedNotifications[0].message).toContain("last_n: 1");
+    expect(capturedNotifications[0].message).toContain("--last-n 1");
 
     manager["stopSweep"]();
   });
@@ -2490,7 +2492,7 @@ describe("Regular sub-agent notifications are unchanged", () => {
       '[Subagent "Test subagent" completed]',
     );
     expect(capturedNotifications[0].message).not.toContain("[Fork");
-    expect(capturedNotifications[0].message).not.toContain("last_n: 1");
+    expect(capturedNotifications[0].message).not.toContain("--last-n 1");
 
     manager["stopSweep"]();
   });
@@ -2901,7 +2903,7 @@ describe("Subagent persistence", () => {
     test("a label reused across runs resolves to the newest one", () => {
       // The durable query hands terminal rows back newest-first, so a label
       // claimed unconditionally as the loop walks them ends up held by the
-      // OLDEST run and `subagent_read`/`subagent_status` answer for a stale one.
+      // OLDEST run and `assistant subagent read`/`subagent_status` answer for a stale one.
       upsertSubagentRecord(
         record({
           id: "reused-old",
@@ -4008,7 +4010,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
       // Not the plain abort text: nobody cancelled this, and the output it did
       // produce is worth reading.
       expect(injected).not.toContain("cancelled on purpose");
-      expect(injected).toContain("subagent_read");
+      expect(injected).toContain("assistant subagent read");
       clearConversations();
     });
 
@@ -4099,7 +4101,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
 
       const injected = parent.messages().join("\n");
       expect(injected).toContain("before writing anything");
-      expect(injected).toContain("subagent_read");
+      expect(injected).toContain("assistant subagent read");
       clearConversations();
     });
 

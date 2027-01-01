@@ -3,7 +3,7 @@ import { invalidToolInputResult } from "../shared/zod-tool-schema.js";
 import type { ToolContext, ToolExecutionResult } from "../types.js";
 import { resolveSubagentId, subagentRefInputSchema } from "./resolve.js";
 
-export const subagentAbortInputSchema = subagentRefInputSchema;
+const subagentAbortInputSchema = subagentRefInputSchema;
 
 export async function executeSubagentAbort(
   input: Record<string, unknown>,

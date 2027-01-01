@@ -45,6 +45,7 @@ import { registerSchedulesCommand } from "./commands/schedules.js";
 import { registerSkillsCommand } from "./commands/skills.js";
 import { registerStatusCommand } from "./commands/status.js";
 import { registerSttCommand } from "./commands/stt.js";
+import { registerSubagentCommand } from "./commands/subagent.js";
 import { registerToolsCommand } from "./commands/tools.js";
 import { registerTrustCommand } from "./commands/trust.js";
 import { registerTtsCommand } from "./commands/tts.js";
@@ -91,6 +92,7 @@ Examples:
   registerAuthCommand(program);
   registerAvatarCommand(program);
   registerAcpCommand(program);
+  registerSubagentCommand(program);
   registerBrowserCommand(program);
   registerCacheCommand(program);
   registerChangelogCommand(program);

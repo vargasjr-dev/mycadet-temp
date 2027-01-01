@@ -1271,6 +1271,7 @@ export function TranscriptMessageBody({
       activityHasDedicatedCard(group.items, isCardBacked) ||
       activityItemsToCardData(group.items).toolCalls.some(
         (toolCall) =>
+          (toolCall.name === "bash" && byToolUseId.has(toolCall.id)) ||
           toolCall.name === "ask_question" ||
           toolCall.pendingConfirmation !== undefined ||
           acpConnectToolUseId === toolCall.id ||
