@@ -1,14 +1,6 @@
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  afterAll,
   afterEach,
   beforeAll,
   beforeEach,
@@ -55,27 +47,10 @@ import {
  * `graph_extract` debounce in `indexer.ts`. Those triggers are covered by
  * the separate trigger-path tests; this file owns only the cron entries.
  *
- * Tests use a temp workspace pinned via `CADET_WORKSPACE_DIR` so the DB
- * lives under `tmpdir()` and `~/.cadet/` is never touched.
+ * Each test uses the workspace and database from the preload.
  */
 
-let tmpWorkspace: string;
-let previousWorkspaceEnv: string | undefined;
-
-beforeAll(() => {
-  tmpWorkspace = mkdtempSync(join(tmpdir(), "memory-v2-schedule-test-"));
-  previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-  process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
-});
-
-afterAll(() => {
-  if (previousWorkspaceEnv === undefined) {
-    delete process.env.CADET_WORKSPACE_DIR;
-  } else {
-    process.env.CADET_WORKSPACE_DIR = previousWorkspaceEnv;
-  }
-  rmSync(tmpWorkspace, { recursive: true, force: true });
-});
+const tmpWorkspace = process.env.CADET_WORKSPACE_DIR!;
 
 const { getMemoryDb } = await import("../../../persistence/db-connection.js");
 const { initializeDb } = await import("../../../persistence/db-init.js");
@@ -162,17 +137,7 @@ function consolidationJobPayloads(): Record<string, unknown>[] {
     .map((row) => jsonObjectSchema.parse(JSON.parse(row.payload)));
 }
 
-// Initialize the DB once for the file; clear per-test tables in beforeEach
-// rather than tearing down the singleton, which is slow because it re-runs
-// every migration on the next access.
 await initializeDb();
-
-// Open the memory connection now, while CADET_WORKSPACE_DIR still points at the
-// migrated per-process workspace. beforeAll swaps it to a fresh dir; without
-// pinning here, the first getMemoryDb() below would lazily open
-// assistant-memory.db in the swapped (empty) workspace and fail with
-// "no such table: memory_jobs".
-getMemoryDb();
 
 beforeEach(() => {
   // Clear job + checkpoint state so each test starts from zero rows. Other

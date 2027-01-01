@@ -1,12 +1,8 @@
 /**
- * Shared test preload — runs before every test file.
- *
- * Creates a per-process temporary directory and sets CADET_WORKSPACE_DIR so
- * that all workspace-derived helpers (getDataDir, getDbPath,
- * getConversationsDir, getDotEnvPath, …) resolve under the temp dir
- * instead of the real $CADET_WORKSPACE_DIR.
- *
- * Cleanup: the temp dir is removed after all tests in the file complete.
+ * Install a safe workspace before test modules load. Bun runs this preload
+ * once per process, then runs our beforeEach after each suite's beforeAll.
+ * Each test gets a copy of that setup at the same path so module-level paths
+ * and fixtures remain valid. Local afterEach hooks run before our cleanup.
  *
  * No source-module imports
  * ------------------------
@@ -17,11 +13,20 @@
  * some environments.
  */
 
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  constants,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach } from "bun:test";
+import { afterAll, afterEach, beforeEach } from "bun:test";
 
+import { resetDbForTesting } from "./db-test-helpers.js";
 import { saveEnv } from "./helpers/test-env.js";
 import {
   resetRequestMockChannels,
@@ -30,15 +35,17 @@ import {
 
 // --- Phase 1: env override (zero source-module imports above this point) ---
 
-const restoreEnv = saveEnv(
-  "CADET_WORKSPACE_DIR",
-  "CADET_CLOUD_URL",
-  "VIPS_CONCURRENCY",
-  "IS_CONTAINERIZED",
-  "CES_CREDENTIAL_URL",
-  "CES_SOCKET_DIR",
-  "GATEWAY_IPC_SOCKET_DIR",
-);
+const savePreloadEnv = () =>
+  saveEnv(
+    "CADET_WORKSPACE_DIR",
+    "CADET_CLOUD_URL",
+    "VIPS_CONCURRENCY",
+    "IS_CONTAINERIZED",
+    "CES_CREDENTIAL_URL",
+    "CES_SOCKET_DIR",
+    "GATEWAY_IPC_SOCKET_DIR",
+  );
+const restoreEnv = savePreloadEnv();
 const tmpRoot = realpathSync(mkdtempSync(join(tmpdir(), "cadet-test-")));
 const testDir = join(tmpRoot, "workspace");
 mkdirSync(testDir);
@@ -66,7 +73,8 @@ if (fixturesDir) {
 // real vault on containerized dev machines.
 delete process.env.IS_CONTAINERIZED;
 delete process.env.CES_CREDENTIAL_URL;
-process.env.CES_SOCKET_DIR = join(tmpRoot, "ces-ipc-absent");
+const absentCesDir = join(tmpRoot, "ces-ipc-absent");
+process.env.CES_SOCKET_DIR = absentCesDir;
 
 // A test runs daemon code in-process, so it acts as the main daemon for the
 // event hub's publish routing (a non-daemon forwards publishes over IPC to a
@@ -84,15 +92,55 @@ process.env.CES_SOCKET_DIR = join(tmpRoot, "ces-ipc-absent");
 // the retry loop in `initFeatureFlagOverrides()`. Tests that need specific
 // IPC behavior use `useGatewayRequests()` (`.on`, `.setDefaults`,
 // `.failFirstN`).
+// Persistent clients keep a live socket between calls. Keep the listener
+// alive and reset its request handlers and history in afterEach.
 const closeGateway = await startGatewayFixture(tmpRoot);
 
-// requests-mock channels (useGatewayRequests/mockHttp) are per-test by construction:
-// clear registrations + history and restore fetch after every test.
+// Only move directories the preload created. A suite can point the workspace
+// environment variable elsewhere without giving us ownership of that path.
+const baseline = join(tmpRoot, "baseline");
+let finishTest: (() => void) | undefined;
+
+beforeEach(() => {
+  const restore = savePreloadEnv();
+  const previousRole = globalThis.cadetAssistant?.mainProcess;
+  const previousExitCode = process.exitCode;
+  // Close SQLite before copying so committed WAL changes are checkpointed.
+  resetDbForTesting();
+  renameSync(testDir, baseline);
+  finishTest = () => {
+    resetDbForTesting();
+    restore();
+    (globalThis.cadetAssistant ??= {}).mainProcess = previousRole;
+    process.exitCode = previousExitCode;
+    rmSync(testDir, { recursive: true, force: true });
+    renameSync(baseline, testDir);
+    rmSync(absentCesDir, { recursive: true, force: true });
+  };
+  try {
+    cpSync(baseline, testDir, {
+      recursive: true,
+      verbatimSymlinks: true,
+      mode: constants.COPYFILE_FICLONE,
+    });
+  } catch (error) {
+    finishTest();
+    finishTest = undefined;
+    throw error;
+  }
+});
+
 afterEach(() => {
-  resetRequestMockChannels();
+  try {
+    resetRequestMockChannels();
+  } finally {
+    finishTest?.();
+    finishTest = undefined;
+  }
 });
 
 afterAll(() => {
+  resetDbForTesting();
   closeGateway();
   process.exitCode = 0;
   restoreEnv();

@@ -61,12 +61,12 @@ let workspaceDir: string;
 let origWorkspaceDir: string | undefined;
 
 beforeEach(() => {
+  deleteConversation("conv-1");
+  createConversation({ id: "conv-1" });
   workspaceDir = mkdtempSync(join(tmpdir(), "cadet-activation-routes-"));
   origWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
   process.env.CADET_WORKSPACE_DIR = workspaceDir;
   publishedOrigins.length = 0;
-  deleteConversation("conv-1");
-  createConversation({ id: "conv-1" });
 });
 
 afterEach(() => {

@@ -28,14 +28,13 @@ import {
 
 import { z } from "zod";
 
-import { useTemporaryWorkspace } from "../__tests__/helpers/temporary-workspace.js";
 import { enableMemoryV3LiveForNewWorkspacesMigration } from "../workspace/migrations/105-enable-memory-v3-live-for-new-workspaces.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — declared before imports that depend on platform/logger
 // ---------------------------------------------------------------------------
 
-const WORKSPACE_DIR = useTemporaryWorkspace();
+const WORKSPACE_DIR = process.env.CADET_WORKSPACE_DIR!;
 const CONFIG_PATH = join(WORKSPACE_DIR, "config.json");
 
 afterAll(() => {

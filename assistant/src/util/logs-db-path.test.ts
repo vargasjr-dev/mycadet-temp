@@ -18,8 +18,7 @@
  */
 
 import { existsSync } from "node:fs";
-import type { Database } from "bun:sqlite";
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { removeTestDbFiles } from "../__tests__/assert-not-live-db.js";
 import { resetDbForTesting } from "../__tests__/db-test-helpers.js";
@@ -31,34 +30,14 @@ import {
 } from "../persistence/conversation-crud.js";
 import {
   getLogsDb,
-  getLogsSqlite,
   getSqlite,
   getTelemetryDb,
-  getTelemetrySqlite,
 } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { getLogsDbPath } from "./logs-db-path.js";
 import { getTelemetryDbPath } from "./telemetry-db-path.js";
 
 await initializeDb();
-
-// Capture the logs/telemetry schema up front so the module `afterAll` can
-// rebuild it. `bun test` runs every file in one process against one shared
-// workspace, and these tests physically remove the two dedicated files to
-// simulate the race — so without a rebuild a later test file that touches
-// `llm_request_logs` would hit the empty file this suite left behind. Replaying
-// the captured DDL is schema-agnostic (no duplicated column lists to drift).
-function captureSchemaDdl(db: Database): string[] {
-  return db
-    .query<{ sql: string }, []>(
-      `SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid`,
-    )
-    .all()
-    .map((r) => r.sql);
-}
-
-const logsSchemaDdl = captureSchemaDdl(getLogsSqlite()!);
-const telemetrySchemaDdl = captureSchemaDdl(getTelemetrySqlite()!);
 
 /**
  * Simulate the pre-migration race: close every connection and remove the logs
@@ -85,20 +64,6 @@ function createTableLessDedicatedShells(): void {
 beforeEach(() => {
   getSqlite().run("DELETE FROM messages");
   getSqlite().run("DELETE FROM conversations");
-});
-
-// Rebuild the logs/telemetry files (which these tests delete) with their
-// original schema so later suites in the same process see healthy tables.
-afterAll(() => {
-  resetDbForTesting();
-  const logs = getLogsSqlite()!;
-  for (const sql of logsSchemaDdl) {
-    logs.run(sql);
-  }
-  const telemetry = getTelemetrySqlite()!;
-  for (const sql of telemetrySchemaDdl) {
-    telemetry.run(sql);
-  }
 });
 
 describe("synchronous deleteConversation with a missing logs/telemetry DB", () => {

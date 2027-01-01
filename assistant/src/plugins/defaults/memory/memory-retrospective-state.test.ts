@@ -195,9 +195,9 @@ describe("memory-retrospective-state remembered log persistence", () => {
     expect(getRetrospectiveState("conv-corrupt")?.rememberedLog).toEqual([]);
   });
 
-  test("bumpRetrospectiveLastRunAt seeds the empty-string sentinel with an empty log and preserves an existing log", () => {
+  test("bumpRetrospectiveLastRunAt seeds the empty-string sentinel with an empty log and preserves an existing log", async () => {
     // Failure-only row: "" sentinel, empty log.
-    bumpRetrospectiveLastRunAt("conv-failure-only", 1000);
+    await bumpRetrospectiveLastRunAt("conv-failure-only", 1000);
     const freshState = getRetrospectiveState("conv-failure-only");
     expect(freshState?.lastProcessedMessageId).toBe("");
     expect(freshState?.rememberedLog).toEqual([]);
@@ -209,7 +209,7 @@ describe("memory-retrospective-state remembered log persistence", () => {
       lastRunAt: 1000,
       rememberedLog: ["survives failures"],
     });
-    bumpRetrospectiveLastRunAt("conv-seasoned", 2000);
+    await bumpRetrospectiveLastRunAt("conv-seasoned", 2000);
     const seasonedState = getRetrospectiveState("conv-seasoned");
     expect(seasonedState?.lastRunAt).toBe(2000);
     expect(seasonedState?.rememberedLog).toEqual(["survives failures"]);

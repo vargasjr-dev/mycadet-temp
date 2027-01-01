@@ -39,8 +39,7 @@ import {
   resolveTelephonyTtsCapability,
 } from "./telephony-tts-capability.js";
 
-const testConfig = getConfig();
-testConfig.ingress.publicBaseUrl = "https://example.test";
+let testConfig: ReturnType<typeof getConfig>;
 
 // -- Mutable credential store --------------------------------------------------
 
@@ -102,6 +101,8 @@ afterEach(() => {
 
 beforeEach(() => {
   storedKeys = useMemorySecureKeys();
+  testConfig = getConfig();
+  testConfig.ingress.publicBaseUrl = "https://example.test";
 
   testConfig.services.tts.provider = "elevenlabs";
   testConfig.services.tts.providers["fish-audio"].referenceId = "";

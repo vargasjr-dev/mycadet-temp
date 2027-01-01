@@ -13,8 +13,7 @@
  * never globally scheduled.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
@@ -37,9 +36,7 @@ import type { RouteDefinition } from "./types.js";
 
 await initializeDb();
 
-let workspaceDir: string;
-let origWorkspaceDir: string | undefined;
-let configPath: string;
+const configPath = join(process.env.CADET_WORKSPACE_DIR!, "config.json");
 
 function resetTables(): void {
   const db = getDb();
@@ -114,23 +111,11 @@ function recordUsageCostAt(
 }
 
 beforeEach(() => {
-  workspaceDir = mkdtempSync(join(tmpdir(), "cadet-retrospective-routes-"));
-  origWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
-  process.env.CADET_WORKSPACE_DIR = workspaceDir;
-  configPath = join(workspaceDir, "config.json");
   invalidateConfigCache();
   resetTables();
 });
 
-afterEach(() => {
-  if (origWorkspaceDir === undefined) {
-    delete process.env.CADET_WORKSPACE_DIR;
-  } else {
-    process.env.CADET_WORKSPACE_DIR = origWorkspaceDir;
-  }
-  invalidateConfigCache();
-  rmSync(workspaceDir, { recursive: true, force: true });
-});
+afterEach(() => invalidateConfigCache());
 
 describe("listRetrospectiveRuns handler", () => {
   test("merges both retrospective sources with the kind field and excludes others", async () => {

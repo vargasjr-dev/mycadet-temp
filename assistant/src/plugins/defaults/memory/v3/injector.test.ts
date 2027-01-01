@@ -1078,6 +1078,9 @@ const SCRIPT: Array<{ query: string; keep: Slug[]; expectNetNew: string[] }> = [
   { query: "cherry", keep: ["page-c", "core-alpha"], expectNetNew: [] },
 ];
 
+let mainSnapshot: Uint8Array;
+let memorySnapshot: Uint8Array;
+
 beforeAll(async () => {
   for (const [slug, raw] of Object.entries(RAW)) {
     seedConceptPage(slug, raw);
@@ -1170,6 +1173,11 @@ beforeAll(async () => {
   // rehydrated history must hold only the turn-9 copy the live one does.
   finalLiveJson = persistentView(histories.get(CONV)!);
   finalRehydratedJson = JSON.stringify(rehydrateFromDb(CONV));
+
+  // The scripted turns build two in-memory databases outside the workspace.
+  // Keep their initial contents so each assertion can open its own copy.
+  mainSnapshot = testSqlite.serialize();
+  memorySnapshot = memorySqlite.serialize();
 });
 
 afterAll(async () => {
@@ -1185,7 +1193,11 @@ afterAll(async () => {
 
 // Bun runs afterAll hooks in registration order. Flush deferred writes before closing the databases.
 const openTestDatabase = useTestDatabases();
-beforeEach(serveSelection);
+beforeEach(() => {
+  testSqlite = openTestDatabase("main", mainSnapshot);
+  memorySqlite = openTestDatabase("memory", memorySnapshot);
+  serveSelection();
+});
 
 // ---------------------------------------------------------------------------
 // Contract assertions.

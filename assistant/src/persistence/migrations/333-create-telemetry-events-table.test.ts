@@ -46,8 +46,8 @@ describe("migration 333: create telemetry_events on the telemetry DB", () => {
   });
 
   test("re-running the step is idempotent and preserves existing rows", () => {
+    migrateCreateTelemetryEventsTable(getDb());
     const telemetry = getTelemetrySqlite()!;
-    telemetry.exec(`DELETE FROM telemetry_events`);
     telemetry.exec(
       `INSERT INTO telemetry_events (id, name, created_at, conversation_id, payload)
        VALUES ('row-1', 'lifecycle', 1000, NULL, '{"type":"lifecycle"}')`,
@@ -67,6 +67,5 @@ describe("migration 333: create telemetry_events on the telemetry DB", () => {
       name: "lifecycle",
       payload: '{"type":"lifecycle"}',
     });
-    telemetry.exec(`DELETE FROM telemetry_events`);
   });
 });

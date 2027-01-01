@@ -2,13 +2,15 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { beforeEach, describe } from "bun:test";
 
 import { z } from "zod";
@@ -76,6 +78,41 @@ afterEach(() => {
   } else {
     process.env.HOME = originalHome;
   }
+});
+
+describe("per-test workspace isolation", () => {
+  const workspace = process.env.CADET_WORKSPACE_DIR!;
+  const fixture = join(workspace, "preload-fixture.txt");
+  const marker = join(workspace, "preload-marker.txt");
+  const cloudUrl = process.env.CADET_CLOUD_URL;
+
+  beforeAll(() => {
+    writeFileSync(fixture, "suite");
+  });
+
+  afterAll(() => {
+    rmSync(fixture, { force: true });
+  });
+
+  test.each(["first", "second"])(
+    "isolates the %s test while preserving suite setup",
+    (value) => {
+      expect(readFileSync(fixture, "utf8")).toBe("suite");
+      expect(existsSync(marker)).toBe(false);
+      expect(process.env.CADET_CLOUD_URL).toBe(cloudUrl);
+      const db = getSqlite();
+      expect(
+        db
+          .query("SELECT name FROM sqlite_master WHERE name = 'preload_marker'")
+          .get(),
+      ).toBeNull();
+
+      db.exec("CREATE TABLE preload_marker (id INTEGER PRIMARY KEY)");
+      writeFileSync(fixture, value);
+      writeFileSync(marker, value);
+      process.env.CADET_CLOUD_URL = "https://changed.invalid";
+    },
+  );
 });
 
 test("getDb refuses test runs without an isolated workspace", () => {

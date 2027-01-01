@@ -1,18 +1,22 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll } from "bun:test";
 
 import { startTestCesRecordServer } from "@mycadet/ces-client/test-support";
 
-import { saveEnv } from "./test-env.js";
+import { useSuiteEnv } from "./test-env.js";
 
-/** The server redirects discovery on both start and stop, including simulated outages. */
+/** Keep the same discovery path when an outage test stops and restarts CES. */
 export function useCesRecordServer() {
-  const restoreEnv = saveEnv("CES_SOCKET_DIR");
-  const server = startTestCesRecordServer();
+  const socketDir = mkdtempSync(join(tmpdir(), "cadet-test-ces-"));
+  useSuiteEnv("CES_SOCKET_DIR", socketDir);
+  const server = startTestCesRecordServer({ socketDir });
   afterAll(async () => {
     try {
       await server.stop();
     } finally {
-      restoreEnv();
+      rmSync(socketDir, { recursive: true, force: true });
     }
   });
   return server;

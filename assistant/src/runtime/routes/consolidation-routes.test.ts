@@ -23,8 +23,7 @@
  *     alone cannot distinguish a clean run from a mid-flight crash even
  *     once assistant output exists.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
@@ -46,16 +45,13 @@ import type { RouteDefinition } from "./types.js";
 
 await initializeDb();
 
-// Open the memory connection now, while CADET_WORKSPACE_DIR still points at the
-// migrated per-process workspace. The per-test blocks below swap it to a fresh
-// dir for config isolation; without pinning here, resetTables()'s first
-// getMemorySqlite() would lazily open assistant-memory.db in the swapped (empty)
-// workspace and fail with "no such table: memory_jobs".
-getMemorySqlite();
+const configPath = join(process.env.CADET_WORKSPACE_DIR!, "config.json");
 
-let workspaceDir: string;
-let origWorkspaceDir: string | undefined;
-let configPath: string;
+beforeEach(() => {
+  invalidateConfigCache();
+  resetTables();
+});
+afterEach(() => invalidateConfigCache());
 
 function resetTables(): void {
   const db = getDb();
@@ -150,25 +146,6 @@ function readMemoryJobRows(): Array<{
 }
 
 describe("listConsolidationRuns handler", () => {
-  beforeEach(() => {
-    workspaceDir = mkdtempSync(join(tmpdir(), "cadet-consolidation-routes-"));
-    origWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
-    process.env.CADET_WORKSPACE_DIR = workspaceDir;
-    configPath = join(workspaceDir, "config.json");
-    invalidateConfigCache();
-    resetTables();
-  });
-
-  afterEach(() => {
-    if (origWorkspaceDir === undefined) {
-      delete process.env.CADET_WORKSPACE_DIR;
-    } else {
-      process.env.CADET_WORKSPACE_DIR = origWorkspaceDir;
-    }
-    invalidateConfigCache();
-    rmSync(workspaceDir, { recursive: true, force: true });
-  });
-
   test("returns only conversations sourced from memory_v2_consolidation", async () => {
     createConversation({ title: "c1", source: "memory_v2_consolidation" });
     createConversation({ title: "h1", source: "heartbeat" });
@@ -404,25 +381,6 @@ describe("listConsolidationRuns handler", () => {
 });
 
 describe("consolidation config and run-now handlers", () => {
-  beforeEach(() => {
-    workspaceDir = mkdtempSync(join(tmpdir(), "cadet-consolidation-routes-"));
-    origWorkspaceDir = process.env.CADET_WORKSPACE_DIR;
-    process.env.CADET_WORKSPACE_DIR = workspaceDir;
-    configPath = join(workspaceDir, "config.json");
-    invalidateConfigCache();
-    resetTables();
-  });
-
-  afterEach(() => {
-    if (origWorkspaceDir === undefined) {
-      delete process.env.CADET_WORKSPACE_DIR;
-    } else {
-      process.env.CADET_WORKSPACE_DIR = origWorkspaceDir;
-    }
-    invalidateConfigCache();
-    rmSync(workspaceDir, { recursive: true, force: true });
-  });
-
   test("reports consolidation unavailable when global memory is disabled", async () => {
     writeFileSync(
       configPath,

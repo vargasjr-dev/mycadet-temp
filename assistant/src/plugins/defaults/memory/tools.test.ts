@@ -6,8 +6,7 @@ import {
 } from "../../../__tests__/helpers/anthropic-requests.js";
 import { useWorkspaceDatabase } from "../../../__tests__/helpers/workspace-database.js";
 useWorkspaceDatabase();
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   afterAll,
@@ -29,32 +28,18 @@ import { setConfig } from "../../../__tests__/helpers/set-config.js";
 import type { ToolContext } from "../../../tools/types.js";
 import { pageExists, writePage } from "./substrate/page-store.js";
 
-let tmpWorkspace: string;
-let previousWorkspaceEnv: string | undefined;
+const tmpWorkspace = process.env.CADET_WORKSPACE_DIR!;
 
 const { openQueue } = useMemoryJobQueue();
 
 const recallCalls: string[] = [];
 const serve = useAnthropicRequests("recall");
 beforeAll(() => {
-  tmpWorkspace = mkdtempSync(join(tmpdir(), "remember-tool-test-"));
-  previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-  process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
   // Remember writes the memory/ buffer regardless of the injection engine;
   // seed with the v2 flag off to prove the write path does not depend on it.
   setConfig("memory", { v2: { enabled: false } });
 });
 
-afterAll(() => {
-  if (previousWorkspaceEnv === undefined) {
-    delete process.env.CADET_WORKSPACE_DIR;
-  } else {
-    process.env.CADET_WORKSPACE_DIR = previousWorkspaceEnv;
-  }
-  rmSync(tmpWorkspace, { recursive: true, force: true });
-});
-
-// Import after the env var is set so getWorkspaceDir() resolves to the tmpdir.
 const { deleteMemoryPageTool, recallTool, rememberTool } =
   await import("./tools.js");
 

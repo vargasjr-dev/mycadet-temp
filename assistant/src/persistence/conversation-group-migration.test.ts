@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useTestDatabases } from "../__tests__/helpers/test-database.js";
 import { ensureGroupMigration } from "./conversation-group-migration.js";
@@ -58,7 +58,7 @@ test("migrates and backfills each newly opened database", () => {
 // would otherwise be the first to introduce them — there's no way to seed the
 // "legacy" row until they exist.
 describe("ensureGroupMigration — reflections cleanup", () => {
-  beforeAll(() => {
+  beforeEach(() => {
     openLegacyDatabase();
     rawExec(`
       CREATE TABLE conversation_groups (

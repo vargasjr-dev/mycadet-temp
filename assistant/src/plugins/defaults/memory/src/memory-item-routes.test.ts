@@ -4,11 +4,7 @@ import {
 } from "../../../../__tests__/helpers/embedding-requests.js";
 import { serveSkills } from "../../../../__tests__/helpers/skill-catalog.js";
 useEmbeddingRequests();
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
-  afterAll,
   afterEach,
   beforeAll,
   beforeEach,
@@ -1102,26 +1098,7 @@ describe("Memory Item Routes", () => {
   // ── Create memory (remember) ──────────────────────────────────────────────
 
   describe("POST /v1/memory/remember (createMemory)", () => {
-    // handleRemember writes to getWorkspaceDir(); point it at a throwaway
-    // tmpdir so the buffer/archive writes stay isolated. Enable memory v2 so
-    // writes take the memory/ path and skip PKB re-index jobs.
-    let tmpWorkspace: string;
-    let previousWorkspaceEnv: string | undefined;
-
-    beforeAll(() => {
-      tmpWorkspace = mkdtempSync(join(tmpdir(), "create-memory-route-test-"));
-      previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-      process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
-    });
-
-    afterAll(() => {
-      if (previousWorkspaceEnv === undefined) {
-        delete process.env.CADET_WORKSPACE_DIR;
-      } else {
-        process.env.CADET_WORKSPACE_DIR = previousWorkspaceEnv;
-      }
-      rmSync(tmpWorkspace, { recursive: true, force: true });
-    });
+    const tmpWorkspace = process.env.CADET_WORKSPACE_DIR!;
 
     beforeEach(() => {
       setConfig("memory", { v2: { enabled: true } });
@@ -1250,31 +1227,16 @@ describe("Memory Item Routes", () => {
   // ── Memory stats (page-index concept count) ───────────────────────────────
 
   describe("GET /v1/memory/stats (getMemoryStats)", () => {
-    // handleGetMemoryStats reads concept pages from getWorkspaceDir(); point
-    // it at a throwaway tmpdir so the page scan stays isolated from ~/.cadet.
-    // A fresh workspace per test keeps each concept count independent.
-    let tmpWorkspace: string;
-    let previousWorkspaceEnv: string | undefined;
+    const tmpWorkspace = process.env.CADET_WORKSPACE_DIR!;
 
     beforeEach(() => {
-      tmpWorkspace = mkdtempSync(join(tmpdir(), "memory-stats-route-test-"));
-      previousWorkspaceEnv = process.env.CADET_WORKSPACE_DIR;
-      process.env.CADET_WORKSPACE_DIR = tmpWorkspace;
       // A no-skill baseline; the exclusion test seeds synthetic rows itself.
       _resetSkillStoreForTests();
       // Drop any cached index so each run re-scans this fresh workspace.
       invalidatePageIndex();
     });
 
-    afterEach(() => {
-      if (previousWorkspaceEnv === undefined) {
-        delete process.env.CADET_WORKSPACE_DIR;
-      } else {
-        process.env.CADET_WORKSPACE_DIR = previousWorkspaceEnv;
-      }
-      rmSync(tmpWorkspace, { recursive: true, force: true });
-      invalidatePageIndex();
-    });
+    afterEach(() => invalidatePageIndex());
 
     const route = getRoute("memory/stats", "GET");
 
