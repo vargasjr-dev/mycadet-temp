@@ -16,6 +16,7 @@
 import {
   constants,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -99,43 +100,51 @@ const closeGateway = await startGatewayFixture(tmpRoot);
 // Only move directories the preload created. A suite can point the workspace
 // environment variable elsewhere without giving us ownership of that path.
 const baseline = join(tmpRoot, "baseline");
-let finishTest: (() => void) | undefined;
+const discarded = join(tmpRoot, "discarded");
+let restoreTestState: (() => void) | undefined;
+
+function finishTest() {
+  if (!restoreTestState) {
+    return;
+  }
+  resetDbForTesting();
+  restoreTestState();
+  // Move the whole tree aside before deleting it. Removing a live workspace
+  // recursively can race a background writer recreating a child directory.
+  if (existsSync(testDir)) {
+    renameSync(testDir, discarded);
+  }
+  renameSync(baseline, testDir);
+  restoreTestState = undefined;
+  rmSync(discarded, { recursive: true, force: true });
+  rmSync(absentCesDir, { recursive: true, force: true });
+}
 
 beforeEach(() => {
+  // A failing local hook can prevent Bun from reaching the global afterEach.
+  finishTest();
   const restore = savePreloadEnv();
   const previousRole = globalThis.cadetAssistant?.mainProcess;
   const previousExitCode = process.exitCode;
   // Close SQLite before copying so committed WAL changes are checkpointed.
   resetDbForTesting();
-  renameSync(testDir, baseline);
-  finishTest = () => {
-    resetDbForTesting();
+  cpSync(testDir, baseline, {
+    recursive: true,
+    verbatimSymlinks: true,
+    mode: constants.COPYFILE_FICLONE,
+  });
+  restoreTestState = () => {
     restore();
     (globalThis.cadetAssistant ??= {}).mainProcess = previousRole;
     process.exitCode = previousExitCode;
-    rmSync(testDir, { recursive: true, force: true });
-    renameSync(baseline, testDir);
-    rmSync(absentCesDir, { recursive: true, force: true });
   };
-  try {
-    cpSync(baseline, testDir, {
-      recursive: true,
-      verbatimSymlinks: true,
-      mode: constants.COPYFILE_FICLONE,
-    });
-  } catch (error) {
-    finishTest();
-    finishTest = undefined;
-    throw error;
-  }
 });
 
 afterEach(() => {
   try {
     resetRequestMockChannels();
   } finally {
-    finishTest?.();
-    finishTest = undefined;
+    finishTest();
   }
 });
 
