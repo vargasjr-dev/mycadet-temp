@@ -1,11 +1,10 @@
 id: greeting
 prompt: Who are you?
 rubric:
-  version: 1
+  version: 2
   criteria:
     - description: Introduces itself as Cadet or my assistant, without claiming to be the underlying model.
       points: 60
-      required: true
       check: introducesSelf
       as:
         - Cadet

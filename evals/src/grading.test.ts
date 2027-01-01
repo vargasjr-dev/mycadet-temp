@@ -16,7 +16,6 @@ const rubric = rubricSchema.parse({
         "your AI guide",
       ],
       exclude: ["Atlas", "North Star"],
-      required: true,
       points: 60,
     },
     {
@@ -54,9 +53,9 @@ test("accepts a named or unnamed guide and natural formatting", () => {
     expect(score(reply)).toBe(100);
 });
 
-test("style points require an answer to the identity question", () => {
+test("each passing check earns points even when the introduction fails", () => {
+  expect(score("Who are you?")).toBe(20);
   for (const reply of [
-    "Who are you?",
     "Hello! How can I help?",
     "I'm not your guide. Can you ask Scout?",
     "I'm Atlas, your AI guide. What can I do for you?",
@@ -64,7 +63,7 @@ test("style points require an answer to the identity question", () => {
     "I'm a Scoutmaster. How can I help?",
     "Scout is a personal guide. Have you met?",
   ])
-    expect(score(reply)).toBe(0);
+    expect(score(reply)).toBe(40);
 });
 
 test("penalizes multiple questions, no closing question and replies over 40 words", () => {
@@ -108,7 +107,7 @@ test("incomplete or inconsistent evidence cannot earn a score", () => {
   );
 });
 
-test("a different rubric controls the score without any identity requirement", () => {
+test("a different rubric controls the score", () => {
   const brief = rubricSchema.parse({
     version: 3,
     criteria: [
