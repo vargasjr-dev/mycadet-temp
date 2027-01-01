@@ -30,6 +30,8 @@ export const qwen: CadetProfile = {
       "127.0.0.1::7830",
       "-e",
       "OLLAMA_HOST=127.0.0.1:11434",
+      "-e",
+      "OLLAMA_CONTEXT_LENGTH=32768",
       "-v",
       "cadet-evals-models:/root/.ollama/models",
       "ollama/ollama",
