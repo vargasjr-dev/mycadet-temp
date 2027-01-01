@@ -28,7 +28,6 @@ import {
 } from "../runtime/routes/errors.js";
 import { RouteResponse } from "../runtime/routes/types.js";
 import {
-  NOTIFY_ACTIVATION_PROGRESS_CHANGED_IPC_METHOD,
   NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
   NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD,
 } from "../runtime/sync/worker-daemon-notify.js";
@@ -269,7 +268,6 @@ describe("AssistantIpcServer DB migration readiness gate", () => {
   });
 
   test.each([
-    NOTIFY_ACTIVATION_PROGRESS_CHANGED_IPC_METHOD,
     NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
     NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD,
   ])("gates worker sync method %s until the database is ready", (method) => {

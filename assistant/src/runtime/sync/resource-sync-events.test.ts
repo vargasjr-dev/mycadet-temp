@@ -11,6 +11,7 @@ import {
 
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
 import { waitFor as waitForConversationMessageSyncTags } from "../../__tests__/helpers/wait-for.js";
+import { useCliRequests } from "../../__tests__/requests-mock.js";
 import type { SyncChangedEvent } from "../../api/events/sync-changed.js";
 import type { AssistantEventEnvelope } from "../../api/index.js";
 import { clearAvatar } from "../../avatar/avatar-store.js";
@@ -19,6 +20,8 @@ import {
   conversationMetadataSyncTag,
   SYNC_TAGS,
 } from "../../daemon/message-types/sync.js";
+import { EVENTS_PUBLISH_IPC_METHOD } from "../../ipc/events-publish-client.js";
+import { handleEventsPublish } from "../../ipc/routes/events-ipc-routes.js";
 import {
   projectAssistantMessage,
   recordConversationSeenSignal,
@@ -34,6 +37,7 @@ import {
   _resetStreamStateForTesting,
   disableStreamSeqStamping,
 } from "../assistant-stream-state.js";
+import * as processRole from "../process-role.js";
 import { ROUTES as AVATAR_ROUTES } from "../routes/avatar-routes.js";
 import { ROUTES as CONVERSATION_LIST_ROUTES } from "../routes/conversation-list-routes.js";
 import {
@@ -607,10 +611,6 @@ describe("daemon and sidecar publishing", () => {
     _resetStreamStateForTesting();
     spyOn(
       daemonNotify,
-      "notifyDaemonActivationProgressChanged",
-    ).mockResolvedValue(undefined);
-    spyOn(
-      daemonNotify,
       "notifyDaemonConversationListChanged",
     ).mockResolvedValue(undefined);
     spyOn(daemonNotify, "notifyDaemonDocumentsChanged").mockResolvedValue(
@@ -629,7 +629,7 @@ describe("daemon and sidecar publishing", () => {
 
   /** Run `publish`, then return the `sync_changed` events it put on the hub. */
   async function captureLocalPublishes(
-    publish: () => void,
+    publish: () => void | Promise<unknown>,
   ): Promise<AssistantEventEnvelope[]> {
     await settle();
     const received: AssistantEventEnvelope[] = [];
@@ -642,7 +642,7 @@ describe("daemon and sidecar publishing", () => {
       },
     });
     try {
-      publish();
+      await publish();
       await settle();
       return received;
     } finally {
@@ -651,6 +651,7 @@ describe("daemon and sidecar publishing", () => {
   }
 
   describe("publishActivationProgressChanged", () => {
+    const ipc = useCliRequests();
     test("publishes on the local hub in the daemon, where subscribers live", async () => {
       const events = await captureLocalPublishes(() => {
         publishActivationProgressChanged("client-a");
@@ -663,14 +664,30 @@ describe("daemon and sidecar publishing", () => {
       });
     });
 
-    test("publishes nothing locally in a sidecar worker", async () => {
+    test("forwards a worker update once through the shared event transport", async () => {
+      const role = spyOn(processRole, "isMainDaemonProcess").mockReturnValue(
+        false,
+      );
       disableStreamSeqStamping();
+      ipc.on(EVENTS_PUBLISH_IPC_METHOD, { ok: true });
 
-      const events = await captureLocalPublishes(() => {
-        publishActivationProgressChanged();
+      expect(
+        await captureLocalPublishes(publishActivationProgressChanged),
+      ).toEqual([]);
+      expect(ipc.calls()).toHaveLength(1);
+      const [call] = ipc.calls();
+      expect(call.method).toBe(EVENTS_PUBLISH_IPC_METHOD);
+
+      role.mockRestore();
+      _resetStreamStateForTesting();
+      const events = await captureLocalPublishes(() =>
+        handleEventsPublish(call.params ?? {}),
+      );
+      expect(events).toHaveLength(1);
+      expect(events[0].message).toMatchObject({
+        type: "sync_changed",
+        tags: ["activation:progress"],
       });
-
-      expect(events).toEqual([]);
     });
   });
 
