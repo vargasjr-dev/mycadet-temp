@@ -60,7 +60,6 @@ const WatcherDigestParams = z.object({
 
 const WatcherResponse = z.object({}).passthrough();
 
-// The app only needs summaries. Keep raw provider data on the local CLI.
 const WatcherSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -95,6 +94,20 @@ const WatcherListResponse = z.union([
   z.array(WatcherSchema),
   z.object({ watcher: WatcherSchema, events: z.array(WatcherEventSchema) }),
 ]);
+
+// Store rows are already typed. The local CLI uses the complete records.
+// For app callers Zod strips fields outside the public schema, including
+// provider configuration, sync cursors and raw event payloads.
+function watcherResponse<T>(
+  headers: RouteHandlerArgs["headers"],
+  appSchema: z.ZodType<T>,
+  records: T,
+): T {
+  if (headers?.["x-cadet-principal-type"] === "local") {
+    return records;
+  }
+  return appSchema.parse(records);
+}
 
 // ── Handlers ──────────────────────────────────────────────────────────
 
@@ -138,20 +151,20 @@ export function handleWatcherList({ body = {}, headers }: RouteHandlerArgs) {
     body,
   );
 
-  const local = headers?.["x-cadet-principal-type"] === "local";
   if (watcherId) {
     const watcher = getWatcher(watcherId);
     if (!watcher) {
       throw new NotFoundError(`Watcher not found: ${watcherId}`);
     }
     const events = listWatcherEvents({ watcherId, limit: 10 });
-    return local
-      ? { watcher, events }
-      : WatcherListResponse.parse({ watcher, events });
+    return watcherResponse(headers, WatcherListResponse, { watcher, events });
   }
 
-  const watchers = listWatchers({ enabledOnly });
-  return local ? watchers : WatcherListResponse.parse(watchers);
+  return watcherResponse(
+    headers,
+    WatcherListResponse,
+    listWatchers({ enabledOnly }),
+  );
 }
 
 export function handleWatcherUpdate({ body = {}, headers }: RouteHandlerArgs) {
@@ -199,9 +212,7 @@ export function handleWatcherUpdate({ body = {}, headers }: RouteHandlerArgs) {
     throw new NotFoundError(`Watcher not found: ${watcherId}`);
   }
 
-  return headers?.["x-cadet-principal-type"] === "local"
-    ? watcher
-    : WatcherSchema.parse(watcher);
+  return watcherResponse(headers, WatcherSchema, watcher);
 }
 
 export function handleWatcherDelete({ body = {} }: RouteHandlerArgs) {

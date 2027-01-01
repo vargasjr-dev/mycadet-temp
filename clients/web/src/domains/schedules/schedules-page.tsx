@@ -191,27 +191,29 @@ export function SchedulesPage() {
   const detail = scheduleDetail ?? systemTaskDetail ?? watcherDetail;
 
   const section = (
-    <SchedulesPanel
-      recurring={schedules.recurring}
-      oneTime={schedules.oneTime}
-      pastOneTime={schedules.pastOneTime}
-      usageForSchedule={schedules.usageForSchedule}
-      isLoading={schedules.isLoading}
-      isError={schedules.isError}
-      refetch={schedules.refetch}
-      onToggle={schedules.handleToggle}
-      onSelectSchedule={handleSelectSchedule}
-      selectedScheduleId={selectedScheduleId}
-      onStartNewChat={handleStartNewChat}
-      onCreateSchedule={() => setCreateScheduleOpen(true)}
-      pastOpen={pastSchedulesOpen}
-      onPastOpenChange={setPastSchedulesOpen}
-      onRebaseProfiles={
-        profileRebase.canRebase ? profileRebase.requestRebase : undefined
-      }
-      defaultProfileLabel={profileRebase.defaultProfileLabel ?? undefined}
-      watchersSlot={
-        watchers.length > 0 ? (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <SchedulesPanel
+        recurring={schedules.recurring}
+        oneTime={schedules.oneTime}
+        pastOneTime={schedules.pastOneTime}
+        usageForSchedule={schedules.usageForSchedule}
+        isLoading={schedules.isLoading}
+        isError={schedules.isError}
+        refetch={schedules.refetch}
+        onToggle={schedules.handleToggle}
+        onSelectSchedule={handleSelectSchedule}
+        selectedScheduleId={selectedScheduleId}
+        onStartNewChat={handleStartNewChat}
+        onCreateSchedule={() => setCreateScheduleOpen(true)}
+        pastOpen={pastSchedulesOpen}
+        onPastOpenChange={setPastSchedulesOpen}
+        onRebaseProfiles={
+          profileRebase.canRebase ? profileRebase.requestRebase : undefined
+        }
+        defaultProfileLabel={profileRebase.defaultProfileLabel ?? undefined}
+      />
+      {watchers.length > 0 ? (
+        <div className="mt-[var(--app-spacing-lg)]">
           <WatchersSection
             watchers={watchers}
             selectedWatcherId={selectedWatcherId}
@@ -220,9 +222,9 @@ export function SchedulesPage() {
               updateWatcher.mutate({ id, changes: { enabled } })
             }
           />
-        ) : null
-      }
-      systemTasksSlot={
+        </div>
+      ) : null}
+      <div className="mt-[var(--app-spacing-lg)]">
         <SystemTasksSection
           heartbeatConfig={systemTasks.heartbeatConfig}
           consolidationConfig={systemTasks.consolidationConfig}
@@ -237,8 +239,8 @@ export function SchedulesPage() {
           onSelectConsolidation={() => handleSelectSystemTask("consolidation")}
           onSelectRetrospective={() => handleSelectSystemTask("retrospective")}
         />
-      }
-    />
+      </div>
+    </div>
   );
 
   const rebaseDialog = (

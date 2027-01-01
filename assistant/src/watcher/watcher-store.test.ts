@@ -243,6 +243,28 @@ describe("event retries", () => {
     return detail;
   }
 
+  test("the app omits provider configuration from lists and updates", () => {
+    const watcher = createTestWatcher({ config: { filter: "private" } });
+    const headers = { "x-cadet-principal-type": "actor" };
+    const list = handleWatcherList({ headers });
+    if (!Array.isArray(list)) {
+      throw new Error("expected a watcher list");
+    }
+    const entry = list.find(({ id }) => id === watcher.id);
+    expect(entry).toBeDefined();
+    expect(entry).not.toHaveProperty("configJson");
+    const body = { watcher_id: watcher.id, name: "Renamed" };
+    expect(handleWatcherUpdate({ headers, body })).not.toHaveProperty(
+      "configJson",
+    );
+    expect(
+      handleWatcherUpdate({
+        headers: { "x-cadet-principal-type": "local" },
+        body,
+      }),
+    ).toHaveProperty("configJson", watcher.configJson);
+  });
+
   test("only local callers get raw provider data", () => {
     const { watcher } = watcherWithEvent();
     const detail = (principal: string) =>
