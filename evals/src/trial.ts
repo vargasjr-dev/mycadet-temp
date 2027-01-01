@@ -317,6 +317,8 @@ export async function readReply(
     if (!evidence.conversationId || conversationId !== evidence.conversationId)
       continue;
     evidence.events.push(event);
+    if (message.type === "conversation_error")
+      throw new Error(`${message.code}: ${message.userMessage}`);
     if (message.type === "error") throw new Error(message.message);
     if (message.type === "assistant_text_delta") {
       replies.set(

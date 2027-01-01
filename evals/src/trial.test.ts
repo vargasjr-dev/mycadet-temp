@@ -35,6 +35,21 @@ test("only returns the main reply following this Guardian message", async () => 
   expect(evidence.events[0]).toMatchObject({ message: echo });
 });
 
+test("conversation errors surface the provider rejection before an empty completion", async () => {
+  const rejection = {
+    type: "conversation_error",
+    code: "PROVIDER_API",
+    userMessage: "HTTP 400: prompt exceeds context length",
+    debugDetails: "internal stack trace",
+    retryable: true,
+  };
+  const evidence = { events: [] };
+  await expect(
+    readReply(events(echo, rejection, complete), "guardian", evidence),
+  ).rejects.toThrow(/^PROVIDER_API: HTTP 400: prompt exceeds context length$/);
+  expect(evidence.events.at(-1)).toMatchObject({ message: rejection });
+});
+
 test("incomplete and empty replies are not completed trials", async () => {
   await expect(
     readReply(events(echo, delta), "guardian", { events: [] }),
@@ -55,7 +70,11 @@ test("a filtered stream can skip sequence numbers and unrelated conversations", 
     yield JSON.stringify({
       conversationId: "other",
       seq: 2,
-      message: complete,
+      message: {
+        type: "conversation_error",
+        code: "UNKNOWN",
+        userMessage: "unrelated",
+      },
     });
     yield JSON.stringify({ conversationId: "trial", seq: 3, message: delta });
     yield JSON.stringify({
