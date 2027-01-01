@@ -9,10 +9,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useCliRequests } from "../../__tests__/requests-mock.js";
 import {
-  NOTIFY_CONVERSATION_LIST_CHANGED_IPC_METHOD,
   NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
   NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD,
-  notifyDaemonConversationListChanged,
   notifyDaemonConversationPersisted,
   notifyDaemonDocumentsChanged,
 } from "./worker-daemon-notify.js";
@@ -23,7 +21,6 @@ beforeEach(() => {
   nextResult = { ok: true };
   shouldThrow = false;
   for (const method of [
-    NOTIFY_CONVERSATION_LIST_CHANGED_IPC_METHOD,
     NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
     NOTIFY_DOCUMENTS_CHANGED_IPC_METHOD,
   ]) {
@@ -34,30 +31,6 @@ beforeEach(() => {
       return nextResult;
     });
   }
-});
-
-describe("notifyDaemonConversationListChanged", () => {
-  test("hands the reason and ids to the daemon over the shared IPC method", async () => {
-    await notifyDaemonConversationListChanged("reordered", ["conv-1"]);
-
-    expect(ipc.calls()).toHaveLength(1);
-    expect(ipc.calls()[0]!.method).toBe(
-      NOTIFY_CONVERSATION_LIST_CHANGED_IPC_METHOD,
-    );
-    expect(ipc.calls()[0]!.params).toEqual({
-      body: { reason: "reordered", conversationIds: ["conv-1"] },
-    });
-  });
-
-  test("swallows a thrown IPC error (best-effort, no throw)", async () => {
-    shouldThrow = true;
-
-    const result = await notifyDaemonConversationListChanged("reordered", [
-      "conv-1",
-    ]);
-    expect(result).toBeUndefined();
-    expect(ipc.calls()).toHaveLength(1);
-  });
 });
 
 describe("notifyDaemonConversationPersisted", () => {

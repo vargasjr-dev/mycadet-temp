@@ -25,25 +25,17 @@ import {
   _resetStreamStateForTesting,
   stampAndBuffer,
 } from "../../runtime/assistant-stream-state.js";
-import {
-  NOTIFY_CONVERSATION_LIST_CHANGED_IPC_METHOD,
-  NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
-} from "../../runtime/sync/worker-daemon-notify.js";
+import { NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD } from "../../runtime/sync/worker-daemon-notify.js";
 import {
   CONVERSATION_SYNC_IPC_METHODS,
-  handleNotifyConversationListChanged,
   handleNotifyConversationPersisted,
 } from "./conversation-sync-ipc-routes.js";
 
 await initializeDb();
 const messageTags: string[] = [];
-const listInvalidations: string[][] = [];
 
 captureSyncEvents((tags) => {
   messageTags.push(...tags.filter((tag) => tag.endsWith(":messages")));
-  if (tags.includes("conversations:list")) {
-    listInvalidations.push(tags);
-  }
 });
 
 function stampEvent(): void {
@@ -165,45 +157,6 @@ describe("conversation-sync IPC route", () => {
     expect(
       typeof CONVERSATION_SYNC_IPC_METHODS[
         NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD
-      ],
-    ).toBe("function");
-  });
-});
-
-describe("conversation-list-changed IPC route", () => {
-  beforeEach(() => {
-    listInvalidations.length = 0;
-  });
-
-  test("republishes the worker's list invalidation on the daemon's hub", () => {
-    const result = handleNotifyConversationListChanged({
-      body: { reason: "reordered", conversationIds: ["conv-1"] },
-    });
-
-    expect(result).toEqual({ ok: true });
-    expect(listInvalidations).toEqual([
-      ["conversations:list", "conversation:conv-1:metadata"],
-    ]);
-  });
-
-  test("rejects an unknown reason and an empty id list", () => {
-    expect(() =>
-      handleNotifyConversationListChanged({
-        body: { reason: "resurfaced", conversationIds: ["conv-1"] },
-      }),
-    ).toThrow();
-    expect(() =>
-      handleNotifyConversationListChanged({
-        body: { reason: "reordered", conversationIds: [] },
-      }),
-    ).toThrow();
-    expect(listInvalidations).toEqual([]);
-  });
-
-  test("is reachable on the IPC surface under the shared method name", () => {
-    expect(
-      typeof CONVERSATION_SYNC_IPC_METHODS[
-        NOTIFY_CONVERSATION_LIST_CHANGED_IPC_METHOD
       ],
     ).toBe("function");
   });

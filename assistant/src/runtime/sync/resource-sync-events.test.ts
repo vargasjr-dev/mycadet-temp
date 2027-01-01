@@ -609,10 +609,6 @@ describe("daemon and sidecar publishing", () => {
   beforeEach(async () => {
     await settle();
     _resetStreamStateForTesting();
-    spyOn(
-      daemonNotify,
-      "notifyDaemonConversationListChanged",
-    ).mockResolvedValue(undefined);
     spyOn(daemonNotify, "notifyDaemonDocumentsChanged").mockResolvedValue(
       undefined,
     );
@@ -651,7 +647,6 @@ describe("daemon and sidecar publishing", () => {
   }
 
   describe("publishActivationProgressChanged", () => {
-    const ipc = useCliRequests();
     test("publishes on the local hub in the daemon, where subscribers live", async () => {
       const events = await captureLocalPublishes(() => {
         publishActivationProgressChanged("client-a");
@@ -663,17 +658,44 @@ describe("daemon and sidecar publishing", () => {
         tags: ["activation:progress"],
       });
     });
+  });
 
-    test("forwards a worker update once through the shared event transport", async () => {
+  describe("worker updates through the shared event transport", () => {
+    const ipc = useCliRequests();
+
+    test.each([
+      {
+        name: "activation progress",
+        publish: publishActivationProgressChanged,
+        tags: ["activation:progress"],
+      },
+      {
+        name: "conversation reorder",
+        publish: () =>
+          publishConversationListAndMetadataChanged("reordered", [
+            "conv-1",
+            "conv-2",
+          ]),
+        tags: [
+          "conversations:list",
+          "conversation:conv-1:metadata",
+          "conversation:conv-2:metadata",
+        ],
+      },
+      {
+        name: "conversation rename",
+        publish: () =>
+          publishConversationListAndMetadataChanged("renamed", "conv-1"),
+        tags: ["conversation:conv-1:metadata"],
+      },
+    ])("forwards $name once", async ({ publish, tags }) => {
       const role = spyOn(processRole, "isMainDaemonProcess").mockReturnValue(
         false,
       );
       disableStreamSeqStamping();
       ipc.on(EVENTS_PUBLISH_IPC_METHOD, { ok: true });
 
-      expect(
-        await captureLocalPublishes(publishActivationProgressChanged),
-      ).toEqual([]);
+      expect(await captureLocalPublishes(publish)).toEqual([]);
       expect(ipc.calls()).toHaveLength(1);
       const [call] = ipc.calls();
       expect(call.method).toBe(EVENTS_PUBLISH_IPC_METHOD);
@@ -686,7 +708,7 @@ describe("daemon and sidecar publishing", () => {
       expect(events).toHaveLength(1);
       expect(events[0].message).toMatchObject({
         type: "sync_changed",
-        tags: ["activation:progress"],
+        tags,
       });
     });
   });
@@ -732,31 +754,12 @@ describe("daemon and sidecar publishing", () => {
     });
   });
 
-  describe("publishConversationListAndMetadataChanged in a sidecar worker", () => {
-    test("hands the list invalidation to the daemon instead of publishing into a void", async () => {
-      disableStreamSeqStamping();
-
-      const events = await captureLocalPublishes(() => {
-        publishConversationListAndMetadataChanged("reordered", "conv-1");
-      });
-
-      expect(
-        daemonNotify.notifyDaemonConversationListChanged,
-      ).toHaveBeenCalledTimes(1);
-      expect(
-        daemonNotify.notifyDaemonConversationListChanged,
-      ).toHaveBeenCalledWith("reordered", ["conv-1"]);
-      expect(events).toEqual([]);
-    });
-
+  describe("publishConversationListAndMetadataChanged", () => {
     test("publishes on the local hub in the daemon, where subscribers live", async () => {
       const events = await captureLocalPublishes(() => {
         publishConversationListAndMetadataChanged("reordered", "conv-1");
       });
 
-      expect(
-        daemonNotify.notifyDaemonConversationListChanged,
-      ).not.toHaveBeenCalled();
       expect(events).toHaveLength(1);
       expect(events[0].message).toMatchObject({
         type: "sync_changed",
