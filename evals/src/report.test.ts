@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { formatGrade, formatConversation } from "./report.js";
 
-test("a single result explains a required failure and the observed word count", () => {
+test("a single result explains a partial score and the observed word count", () => {
   const output = formatGrade("example", {
     version: 1,
-    score: 0,
+    score: 30,
     wordCount: 12,
     firstText: 0,
     firstTool: null,
@@ -13,7 +13,6 @@ test("a single result explains a required failure and the observed word count", 
         check: "maxWords",
         limit: 10,
         points: 70,
-        required: true,
         passed: false,
         description: "Stay brief.",
       },
@@ -25,10 +24,9 @@ test("a single result explains a required failure and the observed word count", 
       },
     ],
   });
-  expect(output).toContain("example  0/100");
-  expect(output).toContain("FAIL  Stay brief. 12/10 words (70 pts, required)");
+  expect(output).toContain("example  30/100");
+  expect(output).toContain("FAIL  Stay brief. 12/10 words (70 pts)");
   expect(output).toContain("PASS  Speak first.");
-  expect(output).toContain("required check failed");
   expect(formatGrade("example", undefined)).toBe("example  ungraded");
 });
 

@@ -4,7 +4,6 @@ const phrase = z.string().trim().min(1);
 const criterion = {
   description: phrase,
   points: z.int().positive(),
-  required: z.boolean().optional(),
 };
 
 const checkSchema = z.discriminatedUnion("check", [
@@ -115,9 +114,10 @@ export function gradeReply(rubric: Rubric, reply: string, events: unknown[]) {
     ...criterion,
     passed: passes(criterion),
   }));
-  const score = checks.some((check) => check.required && !check.passed)
-    ? 0
-    : checks.reduce((sum, check) => sum + (check.passed ? check.points : 0), 0);
+  const score = checks.reduce(
+    (sum, check) => sum + (check.passed ? check.points : 0),
+    0,
+  );
   return {
     version: rubric.version,
     score,
