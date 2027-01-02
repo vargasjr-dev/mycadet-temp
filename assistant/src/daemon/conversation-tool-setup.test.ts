@@ -1911,6 +1911,45 @@ describe("Subagent tool gating", () => {
   // ---------------------------------------------------------------------------
 
   describe("createResolveToolsCallback — subagentToolGateMode", () => {
+    test("client actions re-enter the executor under their own permissions", async () => {
+      const executor = new ToolExecutor(noopPrompter);
+      const called: string[] = [];
+      let dispatch: ToolContext["executeClientAction"];
+      executor.execute = async (name, _input, context) => {
+        called.push(name);
+        if (name === "bash") {
+          dispatch = context.executeClientAction;
+        } else {
+          expect(context.allowedToolNames).toEqual(new Set([name]));
+        }
+        return { content: "ok", isError: false };
+      };
+      const ctx = makeSetupCtx({
+        transportInterface: "macos",
+        hasNoClient: false,
+        currentTurnIsNonInteractive: false,
+        getTurnActorPrincipalId: () => "alice",
+        allowedToolNames: new Set(["bash"]),
+        subagentToolGateMode: "execution",
+        subagentAllowedTools: new Set(["bash", "computer_use_observe"]),
+      });
+      await makeToolFn(executor, ctx)("bash", {
+        command: "assistant clients exec default observe",
+      });
+      expect(dispatch).toBeDefined();
+      for (const name of [
+        "computer_use_click",
+        "host_bash",
+        "file_read",
+        "computer_use_observe",
+      ]) {
+        const result = await dispatch!(name, {}, new AbortController().signal);
+        expect(result.isError).toBe(name !== "computer_use_observe");
+      }
+      expect(called).toEqual(["bash", "computer_use_observe"]);
+      expect(ctx.allowedToolNames).toEqual(new Set(["bash"]));
+    });
+
     test("execution-gated bash receives only explicitly authorized child operations", async () => {
       const executor = new ToolExecutor(noopPrompter);
       let operations: ReadonlySet<string> | undefined;

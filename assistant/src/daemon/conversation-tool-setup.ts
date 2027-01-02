@@ -12,7 +12,6 @@ import { supportsHostProxy } from "../channels/types.js";
 import { getIsCloud } from "../config/env-registry.js";
 import { getConfig } from "../config/loader.js";
 import { isMemoryEnabled } from "../config/memory-v3-gate.js";
-import { canUseVirtualDesktop } from "../desktop/virtual-desktop-feature.js";
 import { supportsChannelReaction } from "../messaging/providers/index.js";
 import type { PermissionPrompter } from "../permissions/prompter.js";
 import type { SecretPrompter } from "../permissions/secret-prompter.js";
@@ -27,6 +26,7 @@ import { isPluginDisabled } from "../plugins/disabled-state.js";
 import type { Message } from "../providers/types.js";
 import { registerConversationSender } from "../tools/browser/browser-screencast.js";
 import { supportsClientOsForSkillTool } from "../tools/client-os.js";
+import { computerActions } from "../tools/computer-use/actions.js";
 import type { ToolExecutor } from "../tools/executor.js";
 import {
   getAllPluginToolDefinitions,
@@ -514,6 +514,62 @@ export function createToolExecutor(
       },
     };
 
+    // Bind client execution to an interactive foreground shell, preserving the
+    // turn's trust snapshot. Check the actual action independently of Bash.
+    if (
+      executionName === "bash" &&
+      toolContext.isInteractive &&
+      !ctx.subagentDenySideEffects &&
+      toolContext.transportInterface &&
+      toolContext.transportInterface !== "chrome-extension"
+    ) {
+      toolContext.executeClientAction = async (action, args, signal) => {
+        const hostShell = action === "host_bash";
+        const excluded = getConfig().tools.exclude;
+        if (
+          (hostShell
+            ? !toolContext.allowedToolNames?.has(action) ||
+              getToolOwner(action)?.kind !== "default"
+            : !computerActions.has(action)) ||
+          excluded.includes(action) ||
+          excluded.includes("bash") ||
+          !isToolActiveForContext(action, ctx) ||
+          !isToolActiveForContext("bash", ctx) ||
+          (ctx.subagentAllowedTools && !ctx.subagentAllowedTools.has(action))
+        ) {
+          return {
+            content: "Client action unavailable for this turn.",
+            isError: true,
+          };
+        }
+        const rejection =
+          rejectNonAllowlistedTool(action) ?? rejectUnattendedHostTool(action);
+        if (rejection) {
+          return rejection;
+        }
+        signal.throwIfAborted();
+        const inner: ToolContext = {
+          ...toolContext,
+          signal,
+          clientAction: action,
+          allowedToolNames: new Set([action]),
+          executeClientAction: undefined,
+          subagentOperations: undefined,
+          onOutput: undefined,
+          proxyToolResolver: (name, input) =>
+            surfaceProxyResolver(ctx, name, input, signal, toolUseId),
+        };
+        recordToolDispatch();
+        const result = await executor.execute(action, args, inner);
+        recordToolResult(action, args, result);
+        if (inner.approvedViaPrompt) {
+          ctx.approvedViaPromptThisTurn = true;
+        }
+        void runPostExecutionSideEffects(action, args, result, { ctx });
+        return result;
+      };
+    }
+
     // Intercept skill_execute: extract the real tool name and input, then
     // route through the full executor pipeline so the underlying tool's
     // risk level, permission checks, hooks, and lifecycle events all fire
@@ -633,10 +689,7 @@ const UI_SURFACE_TOOL_NAMES = new Set(["ui_show", "ui_update", "ui_dismiss"]);
  * `host_browser`) only see the host tools their interface can actually
  * service.
  *
- * Note: there is no `host_cu` tool exposed via the tool gating layer today;
- * computer-use is preactivated as a skill and projected through the skill
- * tools path. Only host tools that flow through the per-capability gate
- * need entries here.
+ * Computer use is routed by clients exec outside the model tool list.
  */
 export const HOST_TOOL_TO_CAPABILITY = new Map<string, HostProxyCapability>([
   ["host_bash", "host_bash"],
@@ -672,9 +725,7 @@ export const HOST_TOOL_NAMES = new Set(HOST_TOOL_TO_CAPABILITY.keys());
  *   exposure with same-actor guard at proxy dispatch and result route)
  *
  * Exclusions:
- * - host_cu: not in HOST_TOOL_TO_CAPABILITY (skill-routed).
- *   Their cross-client exposure is handled at the skill preactivation layer
- *   via `preactivateHostProxySkills` — see host-proxy-preactivation.ts.
+ * - host_cu is checked by clients exec at dispatch.
  */
 const CROSS_CLIENT_EXPOSED_CAPABILITIES = new Set<HostProxyCapability>([
   "host_bash",
@@ -1173,9 +1224,6 @@ export function createResolveToolsCallback(
     const effectivePreactivated = [
       ...DEFAULT_PREACTIVATED_SKILL_IDS,
       ...(ctx.preactivatedSkillIds ?? []),
-      ...(canUseVirtualDesktop(virtualDesktopContext(ctx))
-        ? ["computer-use"]
-        : []),
     ];
     const projection = projectSkillTools(history, {
       preactivatedSkillIds: effectivePreactivated,

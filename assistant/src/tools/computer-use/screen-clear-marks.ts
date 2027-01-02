@@ -8,14 +8,11 @@
  * says "nothing is being pointed at".
  */
 
+import type { ToolContext, ToolExecutionResult } from "../types.js";
 import {
   forwardComputerUseProxyTool,
   POINT_AT_PROXY_TOOL,
-} from "../../../../tools/computer-use/skill-proxy-bridge.js";
-import type {
-  ToolContext,
-  ToolExecutionResult,
-} from "../../../../tools/types.js";
+} from "./skill-proxy-bridge.js";
 
 export async function run(
   input: Record<string, unknown>,

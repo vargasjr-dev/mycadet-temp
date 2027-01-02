@@ -4,8 +4,9 @@ import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import type { ToolContext } from "../../../../tools/types.js";
-import { createAbortReason } from "../../../../util/abort-reasons.js";
+import { createAbortReason } from "../../util/abort-reasons.js";
+import type { ToolContext } from "../types.js";
+import { computerActions } from "./actions.js";
 import { run as clearMarks } from "./screen-clear-marks.js";
 import { run as pointAt } from "./screen-point-at.js";
 
@@ -140,9 +141,7 @@ describe("the published mark schema", () => {
       tools: z.array(z.object({ name: z.string(), input_schema: z.unknown() })),
     })
     .parse(
-      JSON.parse(
-        readFileSync(join(import.meta.dir, "..", "TOOLS.json"), "utf8"),
-      ),
+      JSON.parse(readFileSync(join(import.meta.dir, "actions.json"), "utf8")),
     );
   const schema = manifest.tools.find(
     (tool) => tool.name === "computer_use_point_at",
@@ -205,3 +204,29 @@ describe("the published mark schema", () => {
     ).toBe(false);
   });
 });
+
+test.each([
+  { description: "Filters" },
+  { marks: [{ description: "Filters" }] },
+  { marks: [{}] },
+  { marks: [{ target: 42 }] },
+  { marks: [{ x: 0.1, y: 0.2 }] },
+  { marks: [{ target: "Filters", x: 0.1, y: 0.2, width: 0.3, height: 0.4 }] },
+])(
+  "rejects invalid marks before dispatch and accepts a corrected retry: %j",
+  async (invalid) => {
+    const tool = computerActions.get("computer_use_point_at")!;
+    const { calls, context } = recorder();
+    const rejected = await tool.execute(invalid, context);
+    expect(rejected.isError).toBe(true);
+    expect(calls).toHaveLength(0);
+    expect(rejected.content).toContain("marks");
+
+    const input = {
+      marks: [{ target: "Filters", caption: "Click Filters" }],
+    };
+    const corrected = await tool.execute(input, context);
+    expect(corrected.isError).toBe(false);
+    expect(calls).toEqual([{ toolName: "computer_use_point_at", input }]);
+  },
+);

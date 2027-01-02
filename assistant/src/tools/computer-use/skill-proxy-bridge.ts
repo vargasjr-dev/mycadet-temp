@@ -1,7 +1,7 @@
 /**
- * Shared helper for computer-use skill wrapper scripts.
+ * Shared dispatcher for desktop actions.
  *
- * Each wrapper calls forwardComputerUseProxyTool() to delegate execution to
+ * Client commands delegate execution to
  * the proxy resolver, which selects the connected or virtual desktop.
  */
 

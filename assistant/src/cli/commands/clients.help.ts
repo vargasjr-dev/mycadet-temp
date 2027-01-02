@@ -31,7 +31,7 @@ function hostCapabilityMatrix(): string {
 
 export const clientsHelp: CliCommandHelp = {
   name: "clients",
-  description: "Discover and manage connected clients",
+  description: "Discover clients and run shell or desktop actions",
   helpText: `
 Clients are the applications currently connected to the assistant -
 macOS, Windows or Linux desktop, iOS, Android, web, Chrome extension,
@@ -55,9 +55,45 @@ Examples:
   $ assistant clients list                             List all connected clients
   $ assistant clients list --json                      Machine-readable JSON output
   $ assistant clients list --capability host_bash      Show only clients that can run host commands
+  $ assistant clients exec default observe             Inspect the only eligible connected desktop
   $ assistant clients history                          Recent connection sessions and flaps
   $ assistant clients disconnect <clientId>            Force-disconnect a client`,
   subcommands: [
+    {
+      name: "exec",
+      args: "<client> <action> [args...]",
+      description:
+        "Run a command or control a desktop in a foreground assistant Bash call",
+      options: [
+        { flags: "--json", description: "Print the text result as JSON" },
+      ],
+      helpText: `
+Use a client ID from assistant clients list, default for the only eligible
+connected client, or assistant-desktop for the virtual desktop. A target is
+required. Actions cannot override it. Use --reasoning <text> to explain a step.
+
+  bash "command" | bash -- program arg ...       Run on a connected host
+  observe [--include-screenshot] [--full-tree] [--capture-window-id ID]
+  click (--element-id ID | --x X --y Y) [--click-type single|double|right]
+  type "text" | key "cmd+c" | wait --duration-ms N
+  scroll --direction down [--amount 1] [--element-id ID | --x X --y Y]
+  drag --x X --y Y --to-x X --to-y Y            Or use element IDs
+  open-app "name" | run-applescript "script"
+  sequence --actions '[{"action":"key","key":"enter"}]'
+  point-at --marks '[{"target":"Save","caption":"Click Save"}]' | clear-marks
+  done [summary] | respond "answer"
+
+Observe first. Prefer fresh element IDs. Coordinates are screen points, so
+apply the screenshot scale before acting. A window capture scopes only that
+observation. On assistant-desktop supply --observation-id from the latest
+observation for input actions. Use sequence only for independent steps.
+The latest screenshot returns with the Bash result. Pointing requires a live
+share. Run done to end a session. Use an explicit ID to stay on one machine.
+
+  $ assistant clients exec default observe
+  $ assistant clients exec default click --element-id 42
+  $ assistant clients exec default bash -- git log --oneline -5`,
+    },
     {
       name: "list",
       description: "List all currently connected clients",

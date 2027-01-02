@@ -38,6 +38,7 @@ import {
   createEventHandlerState,
   handleToolResult,
   handleToolUse,
+  selectFinalComputerUseScreenshotCandidate,
 } from "../../daemon/conversation-agent-loop-handlers.js";
 import { dispatchAgentEvent } from "../../daemon/conversation-agent-loop-handlers.js";
 import { WEB_SEARCH_BACKEND_FAILURE_MESSAGE } from "../../tools/network/web-search-error.js";
@@ -149,6 +150,42 @@ describe("tool_result activityMetadata plumbing", () => {
 });
 
 describe("computer-use screenshot capture", () => {
+  test("Bash desktop images stay private and retain invocation order", async () => {
+    const state = createEventHandlerState();
+    const { deps } = createCollectorDeps();
+    for (const id of ["first", "last"]) {
+      handleToolUse(state, deps, {
+        type: "tool_use",
+        id,
+        name: "bash",
+        input: { command: "assistant clients exec default observe" },
+      });
+    }
+    for (const toolUseId of ["last", "first"]) {
+      await handleToolResult(state, deps, {
+        type: "tool_result",
+        toolUseId,
+        computerUseToolName: "computer_use_observe",
+        content: "tree",
+        isError: false,
+        contentBlocks: [
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/png",
+              data: "c2NyZWVuc2hvdA==",
+            },
+          },
+        ],
+      });
+    }
+    expect(state.accumulatedToolContentBlocks).toHaveLength(0);
+    expect(state.computerUseScreenshotBlocks.size).toBe(2);
+    expect(selectFinalComputerUseScreenshotCandidate(state)?.block).toBe(
+      state.computerUseScreenshotBlocks.get("last"),
+    );
+  });
   test("tracks direct and wrapped invocations but excludes their images from ordinary promotion", () => {
     const state = createEventHandlerState();
     const { deps } = createCollectorDeps();
@@ -188,7 +225,7 @@ describe("computer-use screenshot capture", () => {
       ],
     });
 
-    expect(state.computerUseToolUseIds).toEqual([
+    expect([...state.computerUseToolNames.keys()]).toEqual([
       "direct-call",
       "wrapped-call",
     ]);

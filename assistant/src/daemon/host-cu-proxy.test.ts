@@ -448,7 +448,7 @@ describe("HostCuProxy", () => {
 
       expect(result.isError).toBe(true);
       expect(result.content).toContain("Step limit (3) exceeded");
-      expect(result.content).toContain("computer_use_done");
+      expect(result.content).toContain("clients exec <client> done");
       expect(sentMessages).toHaveLength(0); // No message sent to client
     });
 

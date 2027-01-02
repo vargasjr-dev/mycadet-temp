@@ -7,11 +7,8 @@
  * window it owns.
  */
 
-import { forwardComputerUseProxyTool } from "../../../../tools/computer-use/skill-proxy-bridge.js";
-import type {
-  ToolContext,
-  ToolExecutionResult,
-} from "../../../../tools/types.js";
+import type { ToolContext, ToolExecutionResult } from "../types.js";
+import { forwardComputerUseProxyTool } from "./skill-proxy-bridge.js";
 
 export async function run(
   input: Record<string, unknown>,

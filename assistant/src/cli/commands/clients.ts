@@ -7,6 +7,7 @@ import { registerCommand } from "../lib/register-command.js";
 import { log } from "../logger.js";
 import { writeOutput } from "../output.js";
 import { clientsHelp } from "./clients.help.js";
+import { registerClientExec } from "./clients-exec.js";
 
 interface ClientEntryJSON {
   clientId: string;
@@ -50,6 +51,7 @@ export function registerClientsCommand(program: Command): void {
     description: clientsHelp.description,
     build: (clients) => {
       applyCommandHelp(clients, clientsHelp);
+      registerClientExec(subcommand(clients, "exec"));
 
       subcommand(clients, "list").action(
         async (opts: { json?: boolean; capability?: string }, cmd: Command) => {

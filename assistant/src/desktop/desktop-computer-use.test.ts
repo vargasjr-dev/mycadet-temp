@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import {
   afterEach,
   beforeEach,
@@ -12,19 +11,14 @@ import {
 import sharp from "sharp";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import { run as click } from "../config/bundled-skills/computer-use/tools/computer-use-click.js";
 import * as configLoader from "../config/loader.js";
-import { getBundledSkillsDir } from "../config/skills.js";
 import { surfaceProxyResolver } from "../daemon/conversation-surfaces.js";
 import { HostCuProxy } from "../daemon/host-cu-proxy.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
-import { parseToolManifestFile } from "../skills/tool-manifest.js";
 import { supportsClientOsForSkillTool } from "../tools/client-os.js";
+import { computerActions } from "../tools/computer-use/actions.js";
+import { run as click } from "../tools/computer-use/computer-use-click.js";
 import { resolveExecutionTarget } from "../tools/execution-target.js";
-import {
-  createSkillTool,
-  createSkillToolsFromManifest,
-} from "../tools/skills/skill-tool-factory.js";
 import { sensitiveToolReach } from "../tools/tool-approval-handler.js";
 import {
   DesktopAutomationLease,
@@ -664,17 +658,9 @@ describe("desktop computer-use routing", () => {
 
   for (const platform of [true, false]) {
     for (const clientOs of ["web", "macos", "windows", "linux"] as const) {
-      test(`bundled tool policy and dispatch agree for ${platform ? "platform" : "local"} ${clientOs}`, async () => {
+      test(`client action policy and dispatch agree for ${platform ? "platform" : "local"} ${clientOs}`, async () => {
         process.env.IS_CLOUD = String(platform);
-        const skillDir = join(getBundledSkillsDir(), "computer-use");
-        const manifest = parseToolManifestFile(join(skillDir, "TOOLS.json"));
-        const tools = createSkillToolsFromManifest(
-          manifest.tools,
-          skillDir,
-          "",
-          true,
-        );
-        const click = tools.find((tool) => tool.name === "computer_use_click")!;
+        const click = computerActions.get("computer_use_click")!;
         const { ctx, proxy } = conversation();
         ctx.currentTurnClientOs = clientOs;
         const local = spyOn(
@@ -730,20 +716,6 @@ describe("desktop computer-use routing", () => {
         );
         expect(rejected.isError).toBe(true);
         expect(local).toHaveBeenCalledTimes(calls);
-        const entry = manifest.tools.find((tool) => tool.name === click.name)!;
-        for (const tool of [
-          createSkillTool(entry, "/tmp/skills/computer-use", "", true),
-          createSkillTool(entry, skillDir, "", false),
-          createSkillTool(entry, skillDir, "", true, "plugin-123"),
-        ]) {
-          expect(
-            resolveExecutionTarget(
-              tool,
-              { target: "assistant-desktop" },
-              toolContext,
-            ),
-          ).toBe("host");
-        }
       });
     }
   }

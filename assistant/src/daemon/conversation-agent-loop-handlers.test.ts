@@ -724,7 +724,11 @@ describe("final computer-use screenshot selection", () => {
     const first = screenshot("first-image");
     const second = screenshot("second-image");
     const state = {
-      computerUseToolUseIds: ["first", "second", "third"],
+      toolUseIdToName: new Map([
+        ["first", "bash"],
+        ["second", "bash"],
+        ["third", "bash"],
+      ]),
       computerUseToolNames: new Map([
         ["first", "computer_use_click"],
         ["second", "computer_use_scroll"],
@@ -745,7 +749,7 @@ describe("final computer-use screenshot selection", () => {
   test("fresh turn state has no screenshot candidate", () => {
     expect(
       selectFinalComputerUseScreenshotCandidate({
-        computerUseToolUseIds: [],
+        toolUseIdToName: new Map(),
         computerUseToolNames: new Map(),
         computerUseScreenshotBlocks: new Map(),
       }),

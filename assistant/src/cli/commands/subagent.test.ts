@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 
 import {
   injectSubagent,
@@ -11,28 +18,32 @@ import {
 } from "../../daemon/daemon-readiness.js";
 import { startCliIpcServer } from "../../ipc/assistant-server.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { bindSubagentShell } from "../../subagent/cli-context.js";
 import { getSubagentManager } from "../../subagent/manager.js";
+import { bindForegroundShell } from "../../tools/terminal/cli-context.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
 import { registerSubagentCommand } from "./subagent.js";
 
-useTestEnv("__CADET_SUBAGENT_CALL", "__CONVERSATION_ID");
+useTestEnv("__CADET_SHELL_CALL", "__CONVERSATION_ID");
 let stop: () => void;
 beforeAll(async () => {
   await initializeDb();
+}, 30000);
+// The preload snapshots the workspace before each test. Sockets must
+// belong to the individual test rather than the baseline directory.
+beforeEach(async () => {
   finishMigrations();
   stop = await startCliIpcServer();
-}, 30000);
-afterAll(() => {
+});
+afterEach(() => {
   stop?.();
   resetReadinessForTest();
 });
 
-let binding: ReturnType<typeof bindSubagentShell>;
+let binding: ReturnType<typeof bindForegroundShell>;
 afterEach(() => binding?.close());
 
 function allow(operations: string[], signal?: AbortSignal) {
-  binding = bindSubagentShell({
+  binding = bindForegroundShell({
     ...makeContext("cli-parent"),
     subagentOperations: new Set(operations),
     cronRunId: "schedule-1",
@@ -40,7 +51,7 @@ function allow(operations: string[], signal?: AbortSignal) {
     sendToClient: () => {},
     signal,
   });
-  process.env.__CADET_SUBAGENT_CALL = binding!.handle;
+  process.env.__CADET_SHELL_CALL = binding!.handle;
 }
 
 function run(...args: string[]) {
@@ -144,13 +155,13 @@ test("foreground bash passes its scoped grant to the installed CLI and revokes i
   expect(result.content.trim()).toBe("[]");
   const capture = await shellTool.execute(
     {
-      command: `"${process.execPath}" -e "console.log(process.env.__CADET_SUBAGENT_CALL)"`,
+      command: `"${process.execPath}" -e "console.log(process.env.__CADET_SHELL_CALL)"`,
       activity: "Check shell lifetime",
     },
     context,
   );
   const handle = capture.content.trim();
   expect(handle).toMatch(/^[0-9a-f-]{36}$/);
-  process.env.__CADET_SUBAGENT_CALL = handle;
+  process.env.__CADET_SHELL_CALL = handle;
   expect((await run("list")).exitCode).toBe(1);
 }, 30000);

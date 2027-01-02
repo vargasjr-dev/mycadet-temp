@@ -1,6 +1,3 @@
-import { join, resolve } from "node:path";
-
-import { getBundledSkillsDir } from "../../config/skills.js";
 import type { SkillToolEntry } from "../../skills/tool-manifest.js";
 import {
   coerceArrayShapes,
@@ -8,7 +5,6 @@ import {
   coerceStringNumbers,
   validateInputAgainstSchema,
 } from "../../skills/validate-input.js";
-import { computerUseExecutionTarget } from "../computer-use/target.js";
 import { withActivityProperty } from "../schema-transforms.js";
 import { bundledToolInputRepairs } from "../shared/input-repairs.js";
 import { RiskLevel } from "../tool-types.js";
@@ -37,19 +33,13 @@ export function createSkillTool(
   bundled?: boolean,
   pluginOwner?: string,
 ): Tool {
-  const isComputerUse =
-    bundled &&
-    !pluginOwner &&
-    resolve(skillDir) === resolve(join(getBundledSkillsDir(), "computer-use"));
   return {
     name: entry.name,
     description: entry.description,
     category: entry.category,
     defaultRiskLevel: riskMap[entry.risk],
     executionTarget: entry.execution_target,
-    ...(isComputerUse
-      ? { getExecutionTarget: computerUseExecutionTarget }
-      : {}),
+
     supportedClientOs: entry.supported_client_os,
 
     input_schema: entry.input_schema,

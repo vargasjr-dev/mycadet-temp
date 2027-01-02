@@ -91,16 +91,13 @@ import {
 import { resetPluginCacheForTests } from "../../plugins/mtime-cache.js";
 import {
   __resetRegistryForTesting,
+  getAllTools,
   getTool,
   initializeTools,
-  registerSkillTools,
-  unregisterSkillTools,
 } from "../registry.js";
-import { RiskLevel } from "../tool-types.js";
-import type { Tool } from "../types.js";
 import { forwardComputerUseProxyTool } from "./skill-proxy-bridge.js";
 
-describe("computer-use skill manifest regression", () => {
+describe("computer-use action contracts", () => {
   beforeEach(() => {
     __resetRegistryForTesting();
     resetPluginCacheForTests();
@@ -110,14 +107,10 @@ describe("computer-use skill manifest regression", () => {
     __resetRegistryForTesting();
   });
 
-  // Load the TOOLS.json manifest
-  const manifestPath = resolve(
-    import.meta.dirname,
-    "../../config/bundled-skills/computer-use/TOOLS.json",
+  const manifest = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, "actions.json"), "utf-8"),
   );
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
-
-  describe("computer-use skill manifest regression", () => {
+  describe("computer-use action contracts", () => {
     test("manifest has exactly 14 tools", () => {
       expect(manifest.tools).toHaveLength(COMPUTER_USE_TOOL_COUNT);
     });
@@ -165,44 +158,12 @@ describe("computer-use skill manifest regression", () => {
       }
     });
 
-    test("CU action tools are not registered as core tools after initializeTools()", async () => {
+    test("client actions are reserved for dispatch and absent from model definitions", async () => {
       await initializeTools();
-
-      // The 12 computer_use_* action tools must NOT be in the global registry
-      // after initializeTools(). If they were, registerSkillTools() would skip
-      // them as core tool collisions when the computer-use skill is activated.
       for (const name of COMPUTER_USE_TOOL_NAMES) {
-        expect(getTool(name)).toBeUndefined();
+        expect(getTool(name)?.name).toBe(name);
+        expect(getAllTools().some((t) => t.name === name)).toBe(false);
       }
-    });
-
-    test("registerSkillTools succeeds for manifest tool names after initializeTools()", async () => {
-      await initializeTools();
-
-      // Simulate what projectSkillTools() does when the computer-use skill is
-      // activated: create Tool objects matching the manifest names and register
-      // them through `registerSkillTools(skillId, tools)`, which records
-      // ownership in the registry's `ownersByName` map. This must not throw.
-      const skillTools: Tool[] = manifest.tools.map(
-        (entry: { name: string; description: string }) => ({
-          name: entry.name,
-          description: entry.description,
-          input_schema: { type: "object" as const, properties: {} },
-          category: "computer-use",
-          defaultRiskLevel: RiskLevel.Low,
-          execute: async () => ({ content: "stub", isError: false }),
-        }),
-      );
-
-      // Owner flows in through `registerSkillTools(skillId, tools)` and lands
-      // in the registry's `ownersByName` map — the tools themselves carry no
-      // per-tool owner field.
-      expect(() =>
-        registerSkillTools("computer-use", skillTools),
-      ).not.toThrow();
-
-      // Clean up
-      unregisterSkillTools("computer-use");
     });
   });
 });

@@ -16,7 +16,6 @@ import { resetGatewayAclStore } from "../../__tests__/helpers/gateway-acl-store.
 import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
-import { getBundledSkillsDir } from "../../config/skills.js";
 import { warmGuardianBindings } from "../../contacts/guardian-delivery-reader.js";
 import {
   clearConversations,
@@ -24,16 +23,13 @@ import {
 } from "../../daemon/conversation-registry.js";
 import { getSqlite } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { parseToolManifestFile } from "../../skills/tool-manifest.js";
 import {
   __resetRegistryForTesting,
   registerMcpTools,
   registerPluginTools,
   registerSkillTools,
   registerTool,
-  unregisterSkillTools,
 } from "../../tools/registry.js";
-import { createSkillToolsFromManifest } from "../../tools/skills/skill-tool-factory.js";
 import { RiskLevel } from "../../tools/tool-types.js";
 import type {
   Tool,
@@ -62,7 +58,7 @@ await initializeDb();
 
 const testWorkspaceDir = process.env.CADET_WORKSPACE_DIR!;
 
-test("permission simulation resolves the bundled computer-use target from input", async () => {
+test("permission simulation resolves the computer-use target from input", async () => {
   const classify = spyOn(permissions, "classifyRisk").mockResolvedValue({
     level: RiskLevel.Low,
     reason: "Test classification",
@@ -73,13 +69,6 @@ test("permission simulation resolves the bundled computer-use target from input"
     decision: "allow",
     reason: "Test decision",
   });
-  const skillDir = join(getBundledSkillsDir(), "computer-use");
-  const manifest = parseToolManifestFile(join(skillDir, "TOOLS.json"));
-  const skillId = "simulation-computer-use";
-  registerSkillTools(
-    skillId,
-    createSkillToolsFromManifest(manifest.tools, skillDir, "", true),
-  );
   try {
     for (const target of ["assistant-desktop", "connected-computer"]) {
       const result = await getHandler(
@@ -95,7 +84,6 @@ test("permission simulation resolves the bundled computer-use target from input"
       );
     }
   } finally {
-    unregisterSkillTools(skillId);
     classify.mockRestore();
     check.mockRestore();
   }

@@ -63,10 +63,7 @@ import type {
   SlackInboundMessageMetadata,
 } from "./handlers/shared.js";
 import { HostCuProxy } from "./host-cu-proxy.js";
-import {
-  preactivateHostProxySkills,
-  shouldAttachHostProxyForCapability,
-} from "./host-proxy-preactivation.js";
+import { shouldAttachHostProxyForCapability } from "./host-proxy-preactivation.js";
 import { actorAuthorProvenance } from "./message-provenance.js";
 import type { SubagentToolGateMode } from "./tool-setup-types.js";
 import { restingTrust, type TrustContext } from "./trust-context-types.js";
@@ -395,13 +392,6 @@ async function prepareConversationForMessage(
   } else if (!conversation.isProcessing()) {
     conversation.setHostCuProxy(undefined);
   }
-  // The early `isProcessing()` throw above guarantees the conversation is
-  // idle here, so preactivation is unconditional once the proxies are wired.
-  preactivateHostProxySkills(
-    conversation,
-    resolvedInterface,
-    sourceActorPrincipalId,
-  );
   conversation.setCommandIntent(options?.commandIntent ?? null);
   conversation.setTurnChannelContext({
     userMessageChannel: resolvedChannel,

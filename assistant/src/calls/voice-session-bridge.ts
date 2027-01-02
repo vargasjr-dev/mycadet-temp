@@ -32,7 +32,6 @@ import { CONVERSATION_BUSY_MESSAGE } from "../daemon/conversation-messaging.js";
 import { resolveChannelCapabilities } from "../daemon/conversation-runtime-assembly.js";
 import { getOrCreateConversation } from "../daemon/conversation-store.js";
 import { getEffectiveEnabledPluginSet } from "../daemon/conversation-tool-setup.js";
-import { preactivateHostProxySkills } from "../daemon/host-proxy-preactivation.js";
 import { resolveTrustClass } from "../daemon/trust-context.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import {
@@ -447,8 +446,7 @@ export interface VoiceTurnOptions {
   actorFallbackSuppressed?: boolean;
   /**
    * Whether the session was opened from the macOS desktop client. A leg that
-   * can run tools then starts with the desktop skills (computer use, app
-   * control, screen annotation) already active, as a typed turn from that
+   * can run tools attaches the desktop proxies as a typed turn from that
    * client does. The turn interface cannot answer this: every live-voice
    * session reports `macos` for its channel capabilities, iOS included.
    */
@@ -2121,11 +2119,6 @@ export async function startVoiceTurn(
         const sourceActorPrincipalId =
           voiceTurnValues.actorPrincipalId ?? undefined;
         conversation.ensureHostProxiesForTurn(
-          sourceInterface,
-          sourceActorPrincipalId,
-        );
-        preactivateHostProxySkills(
-          conversation,
           sourceInterface,
           sourceActorPrincipalId,
         );

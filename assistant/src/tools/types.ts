@@ -96,6 +96,8 @@ export interface ToolExecutionResult {
   diff?: DiffInfo;
   /** Optional rich content blocks (e.g. images) to include alongside text in the tool result. */
   contentBlocks?: ContentBlock[];
+  /** Daemon provenance for the last desktop screenshot in a Bash call. */
+  computerUseToolName?: string;
   /**
    * Runtime-internal sensitive output bindings (placeholder -> real value).
    * Populated by the executor when tool output contains
@@ -249,6 +251,14 @@ export interface ToolContext {
    * suggesting a skill load that cannot widen it.
    */
   subagentAllowedTools?: ReadonlySet<string>;
+  /** Set only on the nested invocation after resolving the client in the daemon. */
+  clientAction?: string;
+  /** Run an authorized, routed client action through the current turn executor. */
+  executeClientAction?: (
+    name: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ) => Promise<ToolExecutionResult>;
   /** Operations granted to this foreground bash invocation by the parent turn. */
   subagentOperations?: ReadonlySet<string>;
   /**

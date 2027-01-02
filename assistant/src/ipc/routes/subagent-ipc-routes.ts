@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 import type { RouteHandlerArgs } from "../../runtime/routes/types.js";
-import { resolveSubagentShell } from "../../subagent/cli-context.js";
 import { executeSubagentAbort } from "../../tools/subagent/abort.js";
 import { executeSubagentMessage } from "../../tools/subagent/message.js";
 import { executeSubagentRead } from "../../tools/subagent/read.js";
 import { executeSubagentSpawn } from "../../tools/subagent/spawn.js";
 import { executeSubagentStatus } from "../../tools/subagent/status.js";
+import { resolveForegroundShell } from "../../tools/terminal/cli-context.js";
 import { SUBAGENT_COMMAND_METHOD } from "../subagent-client.js";
 
 const actions = {
@@ -26,7 +26,7 @@ const request = z.strictObject({
 export const SUBAGENT_IPC_METHODS = {
   async [SUBAGENT_COMMAND_METHOD]({ body, abortSignal }: RouteHandlerArgs) {
     const { handle, action, input } = request.parse(body);
-    const context = resolveSubagentShell(handle);
+    const context = resolveForegroundShell(handle);
     if (!context?.subagentOperations?.has(action)) {
       return {
         isError: true,

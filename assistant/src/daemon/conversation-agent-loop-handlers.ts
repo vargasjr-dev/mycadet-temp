@@ -348,8 +348,6 @@ export interface EventHandlerState {
   readonly accumulatedToolContentBlocks: ContentBlock[];
   /** Maps index in accumulatedToolContentBlocks → tool name that produced it. */
   readonly toolContentBlockToolNames: Map<number, string>;
-  /** Supported computer-use calls in model invocation order for this run. */
-  readonly computerUseToolUseIds: string[];
   /** Tool names for supported computer-use ids, also used for persisted names. */
   readonly computerUseToolNames: Map<string, string>;
   /** Latest screenshot block for each supported invocation. */
@@ -659,7 +657,6 @@ export function createEventHandlerState(): EventHandlerState {
     accumulatedDirectives: [],
     accumulatedToolContentBlocks: [],
     toolContentBlockToolNames: new Map(),
-    computerUseToolUseIds: [],
     computerUseToolNames: new Map(),
     computerUseScreenshotBlocks: new Map(),
     directiveWarnings: [],
@@ -706,13 +703,12 @@ export function createEventHandlerState(): EventHandlerState {
 export function selectFinalComputerUseScreenshotCandidate(
   state: Pick<
     EventHandlerState,
-    | "computerUseToolUseIds"
-    | "computerUseToolNames"
-    | "computerUseScreenshotBlocks"
+    "toolUseIdToName" | "computerUseToolNames" | "computerUseScreenshotBlocks"
   >,
 ): { toolName: string; block: ImageContent } | undefined {
-  for (let i = state.computerUseToolUseIds.length - 1; i >= 0; i--) {
-    const toolUseId = state.computerUseToolUseIds[i]!;
+  // Bash only reveals a desktop action at result time. The tool-use map
+  // preserves invocation order even when parallel results arrive in reverse.
+  for (const toolUseId of Array.from(state.toolUseIdToName.keys()).reverse()) {
     const block = state.computerUseScreenshotBlocks.get(toolUseId);
     const toolName = state.computerUseToolNames.get(toolUseId);
     if (block && toolName) {
@@ -1526,7 +1522,6 @@ export function handleToolUse(
     event.input,
   );
   if (computerUseToolName) {
-    state.computerUseToolUseIds.push(event.id);
     state.computerUseToolNames.set(event.id, computerUseToolName);
   }
   // Activation checklist: keep the launched task's live step count moving.
@@ -2327,6 +2322,11 @@ export async function handleToolResult(
     deps.ctx.markWorkspaceTopLevelDirty();
   }
 
+  // A Bash call can return a desktop screenshot. Use the daemon's actual
+  // action so private observations follow the same attachment rules as before.
+  if (toolName === "bash" && event.computerUseToolName) {
+    state.computerUseToolNames.set(event.toolUseId, event.computerUseToolName);
+  }
   const computerUseCall = state.computerUseToolNames.has(event.toolUseId);
   if (event.contentBlocks) {
     for (const cb of event.contentBlocks) {

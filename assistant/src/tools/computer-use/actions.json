@@ -35,7 +35,6 @@
         },
         "required": []
       },
-      "executor": "tools/computer-use-observe.ts",
       "execution_target": "host"
     },
     {
@@ -83,7 +82,6 @@
         },
         "required": ["reasoning"]
       },
-      "executor": "tools/computer-use-click.ts",
       "execution_target": "host"
     },
     {
@@ -118,7 +116,6 @@
         },
         "required": ["text", "reasoning"]
       },
-      "executor": "tools/computer-use-type-text.ts",
       "execution_target": "host"
     },
     {
@@ -153,7 +150,6 @@
         },
         "required": ["key", "reasoning"]
       },
-      "executor": "tools/computer-use-key.ts",
       "execution_target": "host"
     },
     {
@@ -205,7 +201,6 @@
         },
         "required": ["direction", "amount", "reasoning"]
       },
-      "executor": "tools/computer-use-scroll.ts",
       "execution_target": "host"
     },
     {
@@ -260,7 +255,6 @@
         },
         "required": ["reasoning"]
       },
-      "executor": "tools/computer-use-drag.ts",
       "execution_target": "host",
       "supported_client_os": ["macos", "windows"]
     },
@@ -296,7 +290,6 @@
         },
         "required": ["duration_ms", "reasoning"]
       },
-      "executor": "tools/computer-use-wait.ts",
       "execution_target": "host"
     },
     {
@@ -327,7 +320,6 @@
         },
         "required": ["app_name", "reasoning"]
       },
-      "executor": "tools/computer-use-open-app.ts",
       "execution_target": "host",
       "supported_client_os": ["macos", "windows"]
     },
@@ -359,7 +351,6 @@
         },
         "required": ["script", "reasoning"]
       },
-      "executor": "tools/computer-use-run-applescript.ts",
       "execution_target": "host",
       "supported_client_os": ["macos"]
     },
@@ -459,7 +450,6 @@
         },
         "required": ["actions"]
       },
-      "executor": "tools/computer-use-sequence.ts",
       "execution_target": "host",
       "supported_client_os": ["macos"]
     },
@@ -483,7 +473,6 @@
         },
         "required": ["summary"]
       },
-      "executor": "tools/computer-use-done.ts",
       "execution_target": "host"
     },
     {
@@ -510,7 +499,6 @@
         },
         "required": ["answer", "reasoning"]
       },
-      "executor": "tools/computer-use-respond.ts",
       "execution_target": "host"
     },
     {
@@ -576,7 +564,6 @@
         },
         "required": ["marks"]
       },
-      "executor": "tools/screen-point-at.ts",
       "execution_target": "host"
     },
     {
@@ -594,7 +581,6 @@
         },
         "required": []
       },
-      "executor": "tools/screen-clear-marks.ts",
       "execution_target": "host"
     }
   ]

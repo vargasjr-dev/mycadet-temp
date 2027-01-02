@@ -50,7 +50,7 @@ const CONSECUTIVE_UNCHANGED_WARNING_THRESHOLD = 2;
 const SEQUENCE_TOOL = "computer_use_sequence";
 
 const SCREENSHOT_OMITTED_MESSAGE =
-  "Screenshot omitted: the accessibility tree above is current. Pass include_screenshot: true on computer_use_observe to see the screen.";
+  "Screenshot omitted: the accessibility tree above is current. Use observe --include-screenshot to see the screen.";
 
 // computer_use_key combos that change only selection/cursor/clipboard state.
 // The AX tree models none of these, so they always produce an empty diff and
@@ -346,7 +346,7 @@ export class HostCuProxy {
     // take down a mark it had already put on the user's screen.
     if (toolName !== POINT_AT_PROXY_TOOL && this._stepCount > this._maxSteps) {
       return Promise.resolve({
-        content: `Step limit (${this._maxSteps}) exceeded. Call computer_use_done to finish.`,
+        content: `Step limit (${this._maxSteps}) exceeded. Run assistant clients exec <client> done to finish.`,
         isError: true,
       });
     }
@@ -607,7 +607,7 @@ export class HostCuProxy {
   ): Promise<ToolExecutionResult> {
     if (this._stepCount >= this._maxSteps) {
       return {
-        content: `Step limit (${this._maxSteps}) exceeded. Call computer_use_done to finish.`,
+        content: `Step limit (${this._maxSteps}) exceeded. Run assistant clients exec <client> done to finish.`,
         isError: true,
       };
     }

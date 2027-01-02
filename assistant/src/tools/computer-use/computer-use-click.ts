@@ -1,8 +1,5 @@
-import { forwardComputerUseProxyTool } from "../../../../tools/computer-use/skill-proxy-bridge.js";
-import type {
-  ToolContext,
-  ToolExecutionResult,
-} from "../../../../tools/types.js";
+import type { ToolContext, ToolExecutionResult } from "../types.js";
+import { forwardComputerUseProxyTool } from "./skill-proxy-bridge.js";
 
 const CLICK_TYPE_TO_PROXY_TOOL: Record<string, string> = {
   single: "computer_use_click",
