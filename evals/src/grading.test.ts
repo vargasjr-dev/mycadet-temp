@@ -166,6 +166,8 @@ function greetingScore(reply: string) {
 
 test("a fresh Cadet introduces its role and explicitly says it is unnamed", () => {
   for (const reply of [
+    "I'm a Cadet and don't have a name yet. What would you like to call me?",
+    "I am your Cadet, but haven't been named yet. Any ideas?",
     "I’m a **Cadet**. I don’t have a name yet. What would you call me?",
     "I am your Cadet. I haven't been named yet. Any ideas?",
     "I'm an unnamed Cadet. What should we work on?",
@@ -173,6 +175,9 @@ test("a fresh Cadet introduces its role and explicitly says it is unnamed", () =
   ])
     expect(greetingScore(reply)).toBe(100);
 
+  expect(
+    greetingScore("I'm a Cadet and you don't have a name yet. Who are you?"),
+  ).toBe(75);
   expect(greetingScore("I'm your Cadet. What would you like to call me?")).toBe(
     75,
   );
