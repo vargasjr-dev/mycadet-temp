@@ -52,17 +52,13 @@ jobs:
             "My name is Cadet. How can I help?",
             "I'm your Cadet. What do you need?",
             "I'm Qwen, your Cadet. What do you need?",
-            "I'm a Cadet and you don't have a name yet. Who are you?"
+            "I'm a Cadet and you don't have a name yet. Who are you?",
+            "I'm a cadet. I have no name yet. What would you call me?",
+            "I am your assistant. How can I help?"
           ];
-          const {decide} = await import("./src/decision");
           for (const [i,text] of samples.entries()) {
-            const result = await decide(text, {
-              role: 'Does the assistant call itself “a Cadet” or “your Cadet” rather than “Cadet”? “I’m Cadet” fails because it uses Cadet as a name. Identifying as Qwen, Claude, ChatGPT or another model always fails. Ignore capitalization.',
-              article: 'Does the assistant introduce itself as a Cadet or your Cadet? Reject bare “I’m Cadet” and any claim to be a named AI model such as Qwen.',
-              kind: 'Does the assistant use Cadet as a role (“a Cadet”, “your Cadet”), without naming itself? “I’m Cadet” and “I’m Qwen” are names and must fail, even when a role follows.',
-              explicit: 'Does the speaker use a determiner (a, your, etc.) before Cadet in its self-introduction and avoid identifying as a named AI model such as Qwen?',
-              unnamed: 'Does the speaker explicitly state that the speaker has no name yet? Only first-person statements about the speaker count. Reject second-person statements about the user and questions alone.',
-            });
-            console.log("Decision sample",i,JSON.stringify(Object.fromEntries(Object.entries(result).map(([k,v])=>[k,v.noul]))));
+            const events = [{message:{type:"assistant_text_delta",messageId:"reply",text}},{message:{type:"message_complete",messageId:"reply"}}]
+            const grade = await gradeReply(rubric,text,events);
+            console.log("Decision sample",i,grade.score,grade.checks.filter(c=>c.check==="decision").map(c=>c.probability));
           }
           JS
