@@ -35,7 +35,7 @@ function buildForAlice() {
     },
   });
 }
-const { buildSystemPrompt, ensurePromptFiles, maybeReseedBootstrap } =
+const { buildSystemPrompt, ensurePromptFiles } =
   await import("./system-prompt.js");
 
 const { SYSTEM_PROMPT_CACHE_BOUNDARY } = await import("./cache-boundary.js");
@@ -117,7 +117,6 @@ describe("buildSystemPrompt", () => {
     writeFileSync(join(TEST_DIR, "SOUL.md"), "# Soul\n\nBe thoughtful.");
 
     const result = buildSystemPrompt({
-      excludeBootstrap: true,
       excludeCustomPrefix: true,
     });
 
@@ -144,7 +143,7 @@ describe("buildSystemPrompt", () => {
     expect(result).toContain("# Soul\n\nBe thoughtful.");
   });
 
-  test("gates off the unmodified bundled IDENTITY.md template when no BOOTSTRAP.md is present", () => {
+  test("gates off the unmodified bundled IDENTITY.md template", () => {
     // Regression: the seeded IDENTITY.md ships with `_`-comment lines, so
     // the raw workspace body never equals the comment-stripped bundled
     // template. `isTemplateContent` must comment-strip BOTH sides — otherwise
@@ -160,26 +159,6 @@ describe("buildSystemPrompt", () => {
     // SOUL still renders; the template scaffolding must not.
     expect(result).toContain("# Soul\n\nBe thoughtful.");
     expect(result).not.toContain("(not yet chosen)");
-  });
-
-  test("includes the unmodified bundled IDENTITY.md template during bootstrap", () => {
-    // The mirror case: when BOOTSTRAP.md is active the template is included
-    // verbatim so the model can see the field structure and produce a valid
-    // file_write on the first turn.
-    const bundledIdentity = readFileSync(
-      join(import.meta.dirname, "templates", "IDENTITY.md"),
-      "utf-8",
-    );
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), bundledIdentity);
-    writeFileSync(
-      join(TEST_DIR, "BOOTSTRAP.md"),
-      "# First run\n\nGet started.",
-    );
-    const result = buildSystemPrompt();
-    // The bundled template's placeholder scaffolding (the `(not yet chosen)`
-    // field markers) renders verbatim during bootstrap — the mirror of the
-    // gating test above, which asserts it is absent without BOOTSTRAP.md.
-    expect(result).toContain("(not yet chosen)");
   });
 
   test("trims whitespace from file content", () => {
@@ -351,171 +330,11 @@ describe("buildSystemPrompt", () => {
     expect(result).not.toContain("# Voice Profile");
   });
 
-  describe("BOOTSTRAP.md user persona placeholder", () => {
-    test("substitutes {{userSlug}} with the resolved slug when a guardian slug is resolvable", () => {
-      // Simulate a guardian contact whose userFile resolves to alice.md.
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# First run\n\nSave facts to users/{{userSlug}}.md immediately.",
-      );
-      const result = buildForAlice();
-      expect(result).toContain("users/alice.md");
-      expect(result).not.toContain("{{userSlug}}");
-    });
-
-    test("falls back to users/default.md when no slug is resolvable", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# First run\n\nSave facts to users/{{userSlug}}.md immediately.",
-      );
-      const result = buildSystemPrompt();
-      expect(result).toContain("users/default.md");
-      expect(result).not.toContain("{{userSlug}}");
-    });
-
-    test("leaves no unresolved placeholders in the bundled BOOTSTRAP.md template", () => {
-      // Render the real bundled BOOTSTRAP.md the daemon ships and verify
-      // substitution leaves no leftover {{userSlug}} placeholder, whether or
-      // not the current template happens to reference it.
-      const bundled = readFileSync(
-        join(import.meta.dirname, "templates", "BOOTSTRAP.md"),
-        "utf-8",
-      );
-      writeFileSync(join(TEST_DIR, "BOOTSTRAP.md"), bundled);
-      const result = buildForAlice();
-      expect(result).not.toContain("{{userSlug}}");
-    });
-  });
-
-  describe("BOOTSTRAP.md voice block injection", () => {
-    test("prepends warm voice block before BOOTSTRAP.md content when tone is 'warm'", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# First run\n\nWelcome aboard.",
-      );
-      const result = buildSystemPrompt({
-        onboardingContext: {
-          tools: [],
-          tasks: [],
-          tone: "warm",
-        },
-      });
-      expect(result).toContain("## Voice\nFriendly and easy");
-      // Voice block should appear inside the First-Run Ritual section, before the BOOTSTRAP.md body
-      const ritualIdx = result.indexOf("# First-Run Ritual");
-      const voiceIdx = result.indexOf("## Voice\nFriendly and easy");
-      const bootstrapBodyIdx = result.indexOf("# First run\n\nWelcome aboard.");
-      expect(ritualIdx).toBeGreaterThan(-1);
-      expect(voiceIdx).toBeGreaterThan(ritualIdx);
-      expect(voiceIdx).toBeLessThan(bootstrapBodyIdx);
-    });
-
-    test("prepends poetic voice block when tone is 'poetic'", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# First run\n\nWelcome aboard.",
-      );
-      const result = buildSystemPrompt({
-        onboardingContext: {
-          tools: [],
-          tasks: [],
-          tone: "poetic",
-        },
-      });
-      expect(result).toContain("## Voice\nThoughtful and unhurried");
-    });
-
-    test("prepends grounded voice block when tone is 'grounded'", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# First run\n\nWelcome aboard.",
-      );
-      const result = buildSystemPrompt({
-        onboardingContext: {
-          tools: [],
-          tasks: [],
-          tone: "grounded",
-        },
-      });
-      expect(result).toContain("## Voice\nCalm, direct, precise");
-    });
-
-    test("does not inject voice block when tone is missing", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# First run\n\nWelcome aboard.",
-      );
-      const result = buildSystemPrompt({
-        onboardingContext: {
-          tools: [],
-          tasks: [],
-          tone: "",
-        },
-      });
-      expect(result).not.toContain("## Voice");
-    });
-
-    test("does not inject voice block when tone is unrecognized", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# First run\n\nWelcome aboard.",
-      );
-      const result = buildSystemPrompt({
-        onboardingContext: {
-          tools: [],
-          tasks: [],
-          tone: "robotic",
-        },
-      });
-      expect(result).not.toContain("## Voice");
-    });
-
-    test("does not inject voice block when onboardingContext is absent", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# First run\n\nWelcome aboard.",
-      );
-      const result = buildSystemPrompt();
-      expect(result).not.toContain("## Voice");
-    });
-
-    test("voice block appears inside First-Run Ritual section before BOOTSTRAP.md body", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Onboarding\n\nStep 1: Do stuff.",
-      );
-      const result = buildSystemPrompt({
-        onboardingContext: {
-          tools: [],
-          tasks: [],
-          tone: "energetic",
-        },
-      });
-      const ritualIdx = result.indexOf("# First-Run Ritual");
-      const voiceIdx = result.indexOf("## Voice\nFast and generative");
-      const bodyIdx = result.indexOf("# Onboarding\n\nStep 1: Do stuff.");
-      expect(ritualIdx).toBeGreaterThan(-1);
-      expect(voiceIdx).toBeGreaterThan(ritualIdx);
-      expect(bodyIdx).toBeGreaterThan(voiceIdx);
-    });
-  });
-
   describe("app-builder tool ownership guidance", () => {
     test("iteration guidance does not mention app_update for HTML changes", () => {
       const result = buildSystemPrompt();
       // The iteration line should not reference app_update for changing HTML
       expect(result).not.toContain("use `app_update` to change the HTML");
-    });
-
-    test("onboarding playbook does not reference Home Base for accent color", () => {
-      // Starter task playbooks only included during onboarding (BOOTSTRAP.md exists)
-      writeFileSync(join(TEST_DIR, "BOOTSTRAP.md"), "# First run");
-      const result = buildSystemPrompt();
-      // The make_it_yours playbook should not reference Home Base anymore
-      expect(result).not.toContain("Home Base dashboard");
-      expect(result).not.toContain(
-        "using `app_update` to regenerate the Home Base HTML",
-      );
     });
   });
 
@@ -811,7 +630,7 @@ describe("buildSystemPrompt", () => {
          * never dangles at the end of the prompt.
          */
         // GIVEN a fresh workspace with no volatile sections (no VOICE.md,
-        // no BOOTSTRAP.md, no connections)
+        // no connections)
         // WHEN the system prompt is built
         const result = buildSystemPrompt();
 
@@ -1222,7 +1041,6 @@ describe("ensurePromptFiles", () => {
       "SOUL.md",
       "USER.md",
       "BOOTSTRAP.md",
-      "BOOTSTRAP-REFERENCE.md",
       "HEARTBEAT.md",
       "conversations",
       "users",
@@ -1284,13 +1102,14 @@ describe("ensurePromptFiles", () => {
     expect(() => ensurePromptFiles()).not.toThrow();
   });
 
-  test("creates BOOTSTRAP.md on first run when no prompt files exist", () => {
+  test("ignores legacy onboarding files and leaves user content intact", () => {
+    const path = join(TEST_DIR, "BOOTSTRAP.md");
     ensurePromptFiles();
-
-    const bootstrapPath = join(TEST_DIR, "BOOTSTRAP.md");
-    expect(existsSync(bootstrapPath)).toBe(true);
-    const content = readFileSync(bootstrapPath, "utf-8");
-    expect(content.length).toBeGreaterThan(0);
+    expect(existsSync(path)).toBe(false);
+    writeFileSync(path, "Legacy onboarding instruction");
+    ensurePromptFiles();
+    expect(buildSystemPrompt()).not.toContain("Legacy onboarding instruction");
+    expect(readFileSync(path, "utf-8")).toBe("Legacy onboarding instruction");
   });
 
   test("does not seed bundled system prompt sections into the workspace", () => {
@@ -1304,158 +1123,6 @@ describe("ensurePromptFiles", () => {
 
     const sectionsDir = join(TEST_DIR, "prompts", "system");
     expect(existsSync(sectionsDir)).toBe(false);
-  });
-
-  test("does not recreate BOOTSTRAP.md when other prompt files already exist", () => {
-    // Simulate a workspace where onboarding completed: core files exist,
-    // BOOTSTRAP.md was deleted by the user.
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "My identity");
-    writeFileSync(join(TEST_DIR, "SOUL.md"), "My soul");
-
-    ensurePromptFiles();
-
-    const bootstrapPath = join(TEST_DIR, "BOOTSTRAP.md");
-    expect(existsSync(bootstrapPath)).toBe(false);
-  });
-
-  test("does not recreate BOOTSTRAP.md when at least one prompt file exists", () => {
-    // Even if only one core file exists, it's not a fresh install.
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "My identity");
-
-    ensurePromptFiles();
-
-    const bootstrapPath = join(TEST_DIR, "BOOTSTRAP.md");
-    expect(existsSync(bootstrapPath)).toBe(false);
-  });
-
-  test("does not treat a workspace with populated users/ as a first run", () => {
-    // Upgraded workspaces may have dropped USER.md but still carry a
-    // populated users/ directory.  Presence of users/<slug>.md signals an
-    // existing install, so BOOTSTRAP.md must not be re-seeded even when
-    // SOUL.md and IDENTITY.md are absent (they will be freshly seeded from
-    // templates, but onboarding should not re-trigger).
-    mkdirSync(join(TEST_DIR, "users"), { recursive: true });
-    writeFileSync(join(TEST_DIR, "users", "alice.md"), "# Alice persona");
-
-    ensurePromptFiles();
-
-    const bootstrapPath = join(TEST_DIR, "BOOTSTRAP.md");
-    expect(existsSync(bootstrapPath)).toBe(false);
-  });
-
-  test("auto-deletes stale BOOTSTRAP.md when prior conversations exist", () => {
-    // Simulate a non-first-run workspace: core files + BOOTSTRAP.md still present
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "My identity");
-    writeFileSync(join(TEST_DIR, "SOUL.md"), "My soul");
-    writeFileSync(join(TEST_DIR, "BOOTSTRAP.md"), "# Stale bootstrap");
-
-    writeConversationDir("conv-001", "standard");
-
-    ensurePromptFiles();
-
-    expect(existsSync(join(TEST_DIR, "BOOTSTRAP.md"))).toBe(false);
-  });
-
-  test("does not seed BOOTSTRAP.md when conversations exist even if core files are missing", () => {
-    // An upgraded workspace might have dropped SOUL.md/IDENTITY.md (they
-    // will be re-seeded from templates) but still carries prior
-    // conversations.  Existing conversation history signals a non-fresh
-    // install, so onboarding must not re-trigger.
-    writeConversationDir("conv-001", "standard");
-
-    ensurePromptFiles();
-
-    expect(existsSync(join(TEST_DIR, "BOOTSTRAP.md"))).toBe(false);
-  });
-
-  /** Project a conversation onto disk the way `initConversationDir` does. */
-  function writeConversationDir(id: string, type: string): void {
-    const dir = join(
-      TEST_DIR,
-      "conversations",
-      `2026-01-01T00-00-00.000Z_${id}`,
-    );
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "meta.json"), JSON.stringify({ id, type }));
-  }
-
-  test("keeps BOOTSTRAP.md when the only conversations are background side threads", () => {
-    // Onboarding mints throwaway background threads (research, personality and
-    // identity rewrites) before the user's first visible chat, and each gets a
-    // disk-view directory.  A daemon restart in that window must not read them
-    // as evidence that onboarding ended.
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "My identity");
-    writeFileSync(join(TEST_DIR, "SOUL.md"), "My soul");
-    writeFileSync(join(TEST_DIR, "BOOTSTRAP.md"), "# Bootstrap");
-    writeConversationDir("bg-001", "background");
-    writeConversationDir("bg-002", "background");
-
-    ensurePromptFiles();
-
-    expect(existsSync(join(TEST_DIR, "BOOTSTRAP.md"))).toBe(true);
-  });
-
-  test("keeps BOOTSTRAP.md when a stray file sits beside background side threads", () => {
-    // The disk view is browsable, so a file explorer can drop `.DS_Store` into
-    // the conversations directory.  It is not a conversation and must not be
-    // classified as one.
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "My identity");
-    writeFileSync(join(TEST_DIR, "SOUL.md"), "My soul");
-    writeFileSync(join(TEST_DIR, "BOOTSTRAP.md"), "# Bootstrap");
-    writeConversationDir("bg-001", "background");
-    writeFileSync(join(TEST_DIR, "conversations", ".DS_Store"), "junk");
-
-    ensurePromptFiles();
-
-    expect(existsSync(join(TEST_DIR, "BOOTSTRAP.md"))).toBe(true);
-  });
-
-  test("auto-deletes stale BOOTSTRAP.md when a conversation directory has no meta.json", () => {
-    // A directory the daemon cannot classify counts as standard: it is far
-    // likelier to be legacy history than a side thread, and over-counting only
-    // suppresses an onboarding re-run.
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "My identity");
-    writeFileSync(join(TEST_DIR, "SOUL.md"), "My soul");
-    writeFileSync(join(TEST_DIR, "BOOTSTRAP.md"), "# Stale bootstrap");
-    mkdirSync(join(TEST_DIR, "conversations", "2026-01-01T00-00-00.000Z_old"), {
-      recursive: true,
-    });
-
-    ensurePromptFiles();
-
-    expect(existsSync(join(TEST_DIR, "BOOTSTRAP.md"))).toBe(false);
-  });
-
-  test("auto-deletes stale BOOTSTRAP.md when a standard conversation sits alongside background ones", () => {
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "My identity");
-    writeFileSync(join(TEST_DIR, "SOUL.md"), "My soul");
-    writeFileSync(join(TEST_DIR, "BOOTSTRAP.md"), "# Stale bootstrap");
-    writeConversationDir("bg-001", "background");
-    writeConversationDir("std-001", "standard");
-
-    ensurePromptFiles();
-
-    expect(existsSync(join(TEST_DIR, "BOOTSTRAP.md"))).toBe(false);
-  });
-
-  test("seeds BOOTSTRAP.md on a fresh workspace whose only conversations are background", () => {
-    // Background side threads must not make a fresh workspace look like an
-    // upgraded one, or onboarding never gets its bootstrap file at all.
-    writeConversationDir("bg-001", "background");
-
-    ensurePromptFiles();
-
-    expect(existsSync(join(TEST_DIR, "BOOTSTRAP.md"))).toBe(true);
-  });
-
-  test("keeps BOOTSTRAP.md when no conversations exist yet", () => {
-    // Non-first-run but no conversations — user hasn't chatted yet
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "My identity");
-    writeFileSync(join(TEST_DIR, "BOOTSTRAP.md"), "# Bootstrap");
-
-    ensurePromptFiles();
-
-    expect(existsSync(join(TEST_DIR, "BOOTSTRAP.md"))).toBe(true);
   });
 });
 
@@ -1683,90 +1350,6 @@ describe("buildSystemPrompt — hasNoClient no longer affects the prompt", () =>
         personaOverride: { hasNoClient: false },
       }),
     ).toBe(base);
-  });
-});
-
-describe("maybeReseedBootstrap — content-automation template", () => {
-  const templatesDir = join(import.meta.dirname!, "templates");
-
-  beforeEach(() => {
-    mkdirSync(TEST_DIR, { recursive: true });
-    // Seed the workspace with the generic BOOTSTRAP.md so the bootstrap
-    // reseed detects it as an unmodified template and overwrites it.
-    copyFileSync(
-      join(templatesDir, "BOOTSTRAP.md"),
-      join(TEST_DIR, "BOOTSTRAP.md"),
-    );
-  });
-
-  function reseedAndRead(): string {
-    maybeReseedBootstrap("BOOTSTRAP-CONTENT-AUTOMATION.md");
-    return readFileSync(join(TEST_DIR, "BOOTSTRAP.md"), "utf-8");
-  }
-
-  test("loads the geo-writing skill on first turn", () => {
-    const content = reseedAndRead();
-    expect(content).toContain("geo-writing");
-  });
-
-  test("uses skill-first onboarding approach", () => {
-    const content = reseedAndRead();
-    expect(content).toContain("Skill-First Onboarding");
-    expect(content).toContain("The skill is the onboarding");
-  });
-
-  test("includes comment-driven edit loop", () => {
-    const content = reseedAndRead();
-    expect(content).toContain("comment-driven");
-    expect(content).toContain("comment_resolve");
-    expect(content).toContain("document_update");
-  });
-
-  test("references VOICE.md for voice capture", () => {
-    const content = reseedAndRead();
-    expect(content).toContain("VOICE.md");
-  });
-});
-
-describe("maybeReseedBootstrap — activation rail template", () => {
-  const templatesDir = join(import.meta.dirname!, "templates");
-
-  beforeEach(() => {
-    mkdirSync(TEST_DIR, { recursive: true });
-    copyFileSync(
-      join(templatesDir, "BOOTSTRAP.md"),
-      join(TEST_DIR, "BOOTSTRAP.md"),
-    );
-  });
-
-  test("replaces generic bootstrap with the activation rail template", () => {
-    maybeReseedBootstrap("BOOTSTRAP-ACTIVATION-RAIL.md");
-    const content = readFileSync(join(TEST_DIR, "BOOTSTRAP.md"), "utf-8");
-
-    expect(content).toContain("BOOTSTRAP — Activation Rail");
-    expect(content).toContain("People don't read");
-    expect(content).toContain("Speed wins");
-
-    // Propose: anti-speculation boundary on what "unstated" means.
-    expect(content).toContain("status word");
-    expect(content).toContain("don't say it");
-
-    // Propose: infer-first framing — recommendation bound to the click.
-    expect(content).toContain("You didn't say this");
-    expect(content).toContain("the recommendation IS the click");
-
-    // Propose: a surviving extract-and-offer mechanic.
-    expect(content).toContain("clickable component, strongest first");
-
-    // Propose: the extract-shape vs infer-shape example block.
-    expect(content).toContain("extract-shape");
-    expect(content).toContain("infer-shape");
-
-    // Port: prompt-writing guidance (JARVIS-1124).
-    expect(content).toContain("portable context brief, not a self-summary");
-    expect(content).toContain("load-bearing work in the next month");
-    expect(content).toContain("what to help with first");
-    expect(content).toContain("another tool or collaborator");
   });
 });
 

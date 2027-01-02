@@ -45,7 +45,6 @@ import {
   provenanceFromTrustContext,
 } from "./conversation-crud.js";
 import {
-  _resetFirstConversationSeenForTesting,
   getConversationByKey,
   getOrCreateConversation as getOrCreateConversationMapping,
 } from "./conversation-key-store.js";
@@ -1431,13 +1430,6 @@ describe("message route integration", () => {
     test.each(["unavailable", "rejected"])(
       "an autonomy write that is %s rolls back a minted chat before retry",
       async (failure) => {
-        _resetFirstConversationSeenForTesting();
-        const bootstrapFiles = ["BOOTSTRAP.md", "BOOTSTRAP-REFERENCE.md"].map(
-          (name) => join(workspaceDir, name),
-        );
-        for (const path of bootstrapFiles) {
-          writeFileSync(path, "Onboarding instructions");
-        }
         const ipc = spyOn(gatewayClient, "ipcCall");
         if (failure === "unavailable") {
           ipc.mockResolvedValueOnce(undefined);
@@ -1462,7 +1454,6 @@ describe("message route integration", () => {
           expect(getDb().select().from(conversations).all()).toHaveLength(0);
           expect(getDb().select().from(conversationKeys).all()).toHaveLength(0);
           expect(conversationInstances.size).toBe(0);
-          expect(bootstrapFiles.every((path) => existsSync(path))).toBe(true);
 
           ipc.mockResolvedValueOnce({ ok: true });
           const retried = await sendMessage(body);
@@ -1474,15 +1465,8 @@ describe("message route integration", () => {
             const messages = readPersistedMessages(rows[0]!.id);
             return messages.length === 2 ? messages : undefined;
           });
-          expect(bootstrapFiles.every((path) => existsSync(path))).toBe(true);
-          getOrCreateConversationMapping("second-successful-chat");
-          expect(bootstrapFiles.some((path) => existsSync(path))).toBe(false);
         } finally {
           ipc.mockRestore();
-          for (const path of bootstrapFiles) {
-            assertNotLiveDb(path);
-            rmSync(path, { force: true });
-          }
         }
       },
     );

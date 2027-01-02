@@ -227,7 +227,6 @@ const PROMPT_SURFACE_FILES = [
   "IDENTITY.md",
   "SOUL.md",
   "VOICE.md",
-  "BOOTSTRAP.md",
   // Read by the heartbeat service as its checklist — instructions executed
   // unattended (`runtime/routes/heartbeat-routes.ts`).
   "HEARTBEAT.md",

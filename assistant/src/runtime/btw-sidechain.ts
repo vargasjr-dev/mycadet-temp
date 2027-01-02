@@ -52,7 +52,7 @@ export interface RunBtwSidechainResult {
  *
  * This mirrors the /v1/btw route behavior: no message persistence, tool_choice
  * forced to none, latency-optimized by default, and the standard system prompt
- * with BOOTSTRAP.md excluded unless an explicit system prompt override exists.
+ * unless an explicit system prompt override exists.
  */
 export async function runBtwSidechain(
   params: RunBtwSidechainParams,
@@ -73,7 +73,6 @@ export async function runBtwSidechain(
     (params.conversation?.hasSystemPromptOverride
       ? params.conversation.systemPrompt
       : buildSystemPrompt({
-          excludeBootstrap: true,
           excludeCustomPrefix: true,
           // `tool_choice: { type: "none" }` below: this turn calls nothing, so
           // guidance about handing work to subagents would only make it defer

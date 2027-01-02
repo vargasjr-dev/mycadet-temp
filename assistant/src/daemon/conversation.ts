@@ -96,7 +96,6 @@ import {
 } from "../plugins/defaults/memory/v3/types.js";
 import { resolveDelegateIndependentTasks } from "../prompts/delegation-gate.js";
 import {
-  applyBootstrapTemplate,
   buildSystemPrompt,
   type SystemPromptPersonaOverride,
 } from "../prompts/system-prompt.js";
@@ -1088,11 +1087,6 @@ export class Conversation {
 
   setOnboardingContext(ctx: OnboardingContext): void {
     this.onboardingContext = ctx;
-    // Reseed BOOTSTRAP.md from the requested onboarding template at the
-    // earliest point the conversation knows its bootstrap selection.
-    if (ctx.bootstrapTemplate) {
-      applyBootstrapTemplate(ctx.bootstrapTemplate);
-    }
   }
 
   getOnboardingContext(): OnboardingContext | undefined {

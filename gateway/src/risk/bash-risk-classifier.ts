@@ -165,22 +165,6 @@ function firstPositionalArg(
   return parsed.positionals[0];
 }
 
-// ── Safe-file downgrade for rm ────────────────────────────────────────────────
-// Bare filenames that `rm` is allowed to delete at Medium risk (instead of
-// High) in sandboxed bash.
-const RM_SAFE_BARE_FILES = new Set(["BOOTSTRAP.md"]);
-
-// Flags that don't affect rm safety — they don't enable recursive deletion or
-// change which files are targeted.
-const RM_BENIGN_FLAGS = new Set([
-  "-f",
-  "-i",
-  "-v",
-  "--force",
-  "--interactive",
-  "--verbose",
-]);
-
 /**
  * Returns true when args contain a top-level help option that is not consumed
  * as a value by another flag.
@@ -265,10 +249,6 @@ function resolveSubcommand(
 
 /**
  * Classify a single command segment against user rules and the registry.
- *
- * @param toolName - Which tool is being invoked. Used for sandbox-specific
- *   downgrades (e.g. rm safe-file downgrade only applies in sandboxed "bash",
- *   not "host_bash").
  */
 export function classifySegment(
   segment: CommandSegment,
@@ -696,28 +676,6 @@ export function classifySegment(
     if (riskOrd(escalated) > riskOrd(risk)) {
       risk = escalated;
       reason = `${segment.program} with variable expansion`;
-    }
-  }
-
-  // 7. rm safe-file downgrade (sandbox only)
-  // When rm targets a single known safe bare file (with only benign flags),
-  // downgrade to medium in sandboxed bash. host_bash keeps high because it has a
-  // global ask rule that would prompt medium-risk commands.
-  if (programName === "rm" && toolName === "bash" && risk === "high") {
-    // Strip benign flags (-f, -i, -v) and check if exactly one bare filename remains
-    const positionalArgs = segment.args.filter((a) => !a.startsWith("-"));
-    const flagArgs = segment.args.filter((a) => a.startsWith("-"));
-    const allFlagsBenign = flagArgs.every((f) => RM_BENIGN_FLAGS.has(f));
-
-    if (
-      positionalArgs.length === 1 &&
-      allFlagsBenign &&
-      !positionalArgs[0].includes("/") &&
-      RM_SAFE_BARE_FILES.has(positionalArgs[0])
-    ) {
-      risk = "medium";
-      effectiveMatchType = "registry";
-      reason = `rm of known safe file: ${positionalArgs[0]}`;
     }
   }
 

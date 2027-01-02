@@ -8,21 +8,6 @@ const TEST_DIR = process.env.CADET_WORKSPACE_DIR!;
 
 const { buildSystemPrompt } = await import("../prompts/system-prompt.js");
 
-/**
- * Slice the assembled system prompt from the `# First-Run Ritual`
- * marker through the end of the prompt, returning just the
- * `13-bootstrap` section's rendered payload.  Returns "" when the
- * section isn't rendered (no BOOTSTRAP.md, `excludeBootstrap: true`,
- * etc.).
- */
-function bootstrapBlock(result: string): string {
-  const ritualIdx = result.indexOf("# First-Run Ritual");
-  if (ritualIdx < 0) {
-    return "";
-  }
-  return result.slice(ritualIdx);
-}
-
 describe("pre-chat onboarding contract", () => {
   beforeEach(() => {
     mkdirSync(TEST_DIR, { recursive: true });
@@ -33,8 +18,6 @@ describe("pre-chat onboarding contract", () => {
       "IDENTITY.md",
       "SOUL.md",
       "USER.md",
-      "BOOTSTRAP.md",
-      "BOOTSTRAP-REFERENCE.md",
       "users",
       "channels",
     ]) {
@@ -88,12 +71,7 @@ describe("pre-chat onboarding contract", () => {
   });
 
   describe("system prompt injection with onboarding context", () => {
-    test("injects onboarding context when BOOTSTRAP.md exists and context is present", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nWelcome, new colleague.",
-      );
-
+    test("injects onboarding context when provided", () => {
       const context = {
         tools: ["slack", "linear"],
         tasks: ["code-building"],
@@ -103,82 +81,25 @@ describe("pre-chat onboarding contract", () => {
       };
 
       const result = buildSystemPrompt({ onboardingContext: context });
-      const bootstrap = bootstrapBlock(result);
 
-      expect(bootstrap).toContain("## First-Run User Context");
-      expect(bootstrap).toContain(
+      expect(result).toContain("## First-Run User Context");
+      expect(result).toContain(
         "The user completed setup before this conversation.",
       );
-      expect(bootstrap).toContain("- Daily tools: Slack, Linear");
-      expect(bootstrap).toContain("- Common work: builds code, apps, or tools");
-      expect(bootstrap).toContain("- Name: Alex");
-      expect(bootstrap).toContain("- Chosen assistant name: Nova");
-      expect(bootstrap).toContain("Apply this context quietly.");
+      expect(result).toContain("- Daily tools: Slack, Linear");
+      expect(result).toContain("- Common work: builds code, apps, or tools");
+      expect(result).toContain("- Name: Alex");
+      expect(result).toContain("- Chosen assistant name: Nova");
+      expect(result).toContain("Apply this context quietly.");
 
       // Raw JSON must NOT be present
-      expect(bootstrap).not.toContain("```json");
+      expect(result).not.toContain("```json");
     });
 
-    test("does NOT inject onboarding context when BOOTSTRAP.md does not exist", () => {
-      // No BOOTSTRAP.md — simulates a non-first conversation.
-      const context = {
-        tools: ["slack"],
-        tasks: ["writing"],
-        tone: "poetic",
-        userName: "Alex",
-      };
-
-      const result = buildSystemPrompt({ onboardingContext: context });
-      const bootstrap = bootstrapBlock(result);
-
-      expect(bootstrap).not.toContain("## First-Run User Context");
-      expect(bootstrap).not.toContain("First-Run User Context");
-      expect(bootstrap).not.toContain("- Daily tools:");
+    test("omits onboarding when context is absent", () => {
+      expect(buildSystemPrompt()).not.toContain("## First-Run User Context");
     });
-
-    test("does NOT inject onboarding context when excludeBootstrap is true", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nFirst run.",
-      );
-
-      const context = {
-        tools: ["figma"],
-        tasks: ["design"],
-        tone: "grounded",
-      };
-
-      const result = buildSystemPrompt({
-        onboardingContext: context,
-        excludeBootstrap: true,
-      });
-      const bootstrap = bootstrapBlock(result);
-
-      expect(bootstrap).not.toContain("## First-Run User Context");
-      expect(bootstrap).not.toContain("First-Run Ritual");
-    });
-
-    test("omits onboarding section when context is undefined", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nFirst conversation.",
-      );
-
-      const result = buildSystemPrompt({ onboardingContext: undefined });
-      const bootstrap = bootstrapBlock(result);
-
-      // Bootstrap should still be present
-      expect(bootstrap).toContain("First-Run Ritual");
-      // But no onboarding context section
-      expect(bootstrap).not.toContain("## First-Run User Context");
-    });
-
     test("accepts all four personality tones", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nOnboarding.",
-      );
-
       const tones = ["grounded", "warm", "energetic", "poetic"] as const;
 
       for (const tone of tones) {
@@ -190,19 +111,14 @@ describe("pre-chat onboarding contract", () => {
         };
 
         const result = buildSystemPrompt({ onboardingContext: context });
-        const bootstrap = bootstrapBlock(result);
 
-        expect(bootstrap).toContain("## First-Run User Context");
-        expect(bootstrap).toContain(`- Preferred initial voice: ${tone}`);
+        expect(result).toContain("## First-Run User Context");
+        expect(result).toContain("## Voice");
+        expect(result).toContain(`- Preferred initial voice: ${tone}`);
       }
     });
 
     test("renders compact markdown, not JSON", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nOnboarding.",
-      );
-
       const context = {
         tools: ["notion"],
         tasks: ["project-management"],
@@ -212,28 +128,22 @@ describe("pre-chat onboarding contract", () => {
       };
 
       const result = buildSystemPrompt({ onboardingContext: context });
-      const bootstrap = bootstrapBlock(result);
 
       // Should contain compact markdown lines
-      expect(bootstrap).toContain("## First-Run User Context");
-      expect(bootstrap).toContain("- Name: Jane");
-      expect(bootstrap).toContain("- Common work: plans and coordinates work");
-      expect(bootstrap).toContain("- Daily tools: Notion");
-      expect(bootstrap).toContain("- Chosen assistant name: Kit");
-      expect(bootstrap).toContain("- Preferred initial voice: warm");
+      expect(result).toContain("## First-Run User Context");
+      expect(result).toContain("- Name: Jane");
+      expect(result).toContain("- Common work: plans and coordinates work");
+      expect(result).toContain("- Daily tools: Notion");
+      expect(result).toContain("- Chosen assistant name: Kit");
+      expect(result).toContain("- Preferred initial voice: warm");
 
       // Must NOT contain JSON output
-      expect(bootstrap).not.toContain("```json");
+      expect(result).not.toContain("```json");
       const expectedJson = JSON.stringify(context, null, 2);
-      expect(bootstrap).not.toContain(expectedJson);
+      expect(result).not.toContain(expectedJson);
     });
 
     test("renders prior assistants in first-run context", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nOnboarding.",
-      );
-
       const context: OnboardingContext = {
         tools: [],
         tasks: [],
@@ -243,20 +153,14 @@ describe("pre-chat onboarding contract", () => {
       };
 
       const result = buildSystemPrompt({ onboardingContext: context });
-      const bootstrap = bootstrapBlock(result);
 
-      expect(bootstrap).toContain("## First-Run User Context");
-      expect(bootstrap).toContain(
+      expect(result).toContain("## First-Run User Context");
+      expect(result).toContain(
         "- Prior AI assistants used: ChatGPT, Claude, Perplexity",
       );
     });
 
     test("empty tools/tasks arrays result in no Daily tools / Common work lines", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nOnboarding.",
-      );
-
       const context: OnboardingContext = {
         tools: [],
         tasks: [],
@@ -265,20 +169,14 @@ describe("pre-chat onboarding contract", () => {
       };
 
       const result = buildSystemPrompt({ onboardingContext: context });
-      const bootstrap = bootstrapBlock(result);
 
-      expect(bootstrap).toContain("## First-Run User Context");
-      expect(bootstrap).toContain("- Name: Alex");
-      expect(bootstrap).not.toContain("- Daily tools:");
-      expect(bootstrap).not.toContain("- Common work:");
+      expect(result).toContain("## First-Run User Context");
+      expect(result).toContain("- Name: Alex");
+      expect(result).not.toContain("- Daily tools:");
+      expect(result).not.toContain("- Common work:");
     });
 
     test("absent userName results in no Name line", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nOnboarding.",
-      );
-
       const context: OnboardingContext = {
         tools: ["slack"],
         tasks: ["writing"],
@@ -286,42 +184,20 @@ describe("pre-chat onboarding contract", () => {
       };
 
       const result = buildSystemPrompt({ onboardingContext: context });
-      const bootstrap = bootstrapBlock(result);
 
-      expect(bootstrap).toContain("## First-Run User Context");
-      expect(bootstrap).not.toContain("- Name:");
+      expect(result).toContain("## First-Run User Context");
+      expect(result).not.toContain("- Name:");
       // Other fields should still be present
-      expect(bootstrap).toContain("- Daily tools: Slack");
-      expect(bootstrap).toContain(
+      expect(result).toContain("- Daily tools: Slack");
+      expect(result).toContain(
         "- Common work: writes docs, emails, or content",
       );
-      expect(bootstrap).toContain("- Preferred initial voice: warm");
-    });
-  });
-
-  describe("onboarding context only applied to first message", () => {
-    test("conversation-routes stores onboarding only when messages.length === 0", () => {
-      // This is a structural contract test: conversation-routes.ts checks
-      // `body.onboarding && conversation.messages.length === 0` before
-      // calling setOnboardingContext. We validate the contract by ensuring
-      // the condition is present — the actual runtime behavior is tested
-      // via the system prompt injection tests above.
-      //
-      // The key contract: onboarding context is only stored when there are
-      // no prior messages in the conversation (first message only).
-      // Subsequent messages in the same conversation will not overwrite
-      // or re-inject the onboarding context.
-      expect(true).toBe(true); // structural acknowledgment
+      expect(result).toContain("- Preferred initial voice: warm");
     });
   });
 
   describe("end-to-end onboarding integration", () => {
-    test("with BOOTSTRAP.md present, onboarding context produces compact markdown with normalized labels", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nWelcome to your first conversation.",
-      );
-
+    test("onboarding context produces compact markdown with normalized labels", () => {
       const context: OnboardingContext = {
         tools: ["slack", "notion", "linear"],
         tasks: ["code-building", "writing", "project-management"],
@@ -331,80 +207,28 @@ describe("pre-chat onboarding contract", () => {
       };
 
       const result = buildSystemPrompt({ onboardingContext: context });
-      const bootstrap = bootstrapBlock(result);
 
       // Heading is present
-      expect(bootstrap).toContain("## First-Run User Context");
+      expect(result).toContain("## First-Run User Context");
 
       // Normalized labels appear (capitalised tool names, human-readable task descriptions)
-      expect(bootstrap).toContain("- Daily tools: Slack, Notion, Linear");
-      expect(bootstrap).toContain("- Name: Alice");
-      expect(bootstrap).toContain("- Chosen assistant name: Pax");
-      expect(bootstrap).toContain("- Preferred initial voice: grounded");
+      expect(result).toContain("- Daily tools: Slack, Notion, Linear");
+      expect(result).toContain("- Name: Alice");
+      expect(result).toContain("- Chosen assistant name: Pax");
+      expect(result).toContain("- Preferred initial voice: grounded");
       // Common work descriptions are normalised from task IDs
-      expect(bootstrap).toContain("- Common work:");
+      expect(result).toContain("- Common work:");
 
-      // No raw JSON anywhere in the bootstrap block
-      expect(bootstrap).not.toContain("```json");
-      expect(bootstrap).not.toContain('"tools"');
-      expect(bootstrap).not.toContain('"tasks"');
-      expect(bootstrap).not.toContain('"tone"');
-      expect(bootstrap).not.toContain('"userName"');
-      expect(bootstrap).not.toContain('"assistantName"');
-    });
-
-    test("without BOOTSTRAP.md, onboarding context does NOT appear in system prompt", () => {
-      // No BOOTSTRAP.md created — simulates a returning user session
-      const context: OnboardingContext = {
-        tools: ["slack", "figma"],
-        tasks: ["design", "writing"],
-        tone: "warm",
-        userName: "Bob",
-        assistantName: "Kit",
-      };
-
-      const result = buildSystemPrompt({ onboardingContext: context });
-      const bootstrap = bootstrapBlock(result);
-
-      // Onboarding section must be absent
-      expect(bootstrap).not.toContain("## First-Run User Context");
-      expect(bootstrap).not.toContain("First-Run Ritual");
-      expect(bootstrap).not.toContain("- Daily tools:");
-      expect(bootstrap).not.toContain("- Name: Bob");
-      expect(bootstrap).not.toContain("- Chosen assistant name:");
-      expect(bootstrap).not.toContain("Apply this context quietly.");
-    });
-
-    test("excludeBootstrap suppresses both bootstrap and onboarding sections", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nFirst run instructions.",
-      );
-
-      const context: OnboardingContext = {
-        tools: ["linear"],
-        tasks: ["code-building"],
-        tone: "energetic",
-        userName: "Charlie",
-        assistantName: "Nova",
-      };
-
-      const result = buildSystemPrompt({
-        onboardingContext: context,
-        excludeBootstrap: true,
-      });
-      const bootstrap = bootstrapBlock(result);
-
-      // Both bootstrap and onboarding must be suppressed
-      expect(bootstrap).not.toContain("First-Run Ritual");
-      expect(bootstrap).not.toContain("## First-Run User Context");
-      expect(bootstrap).not.toContain("- Daily tools:");
-      expect(bootstrap).not.toContain("- Name: Charlie");
-      expect(bootstrap).not.toContain("Apply this context quietly.");
+      // No raw JSON anywhere in the onboarding context
+      expect(result).not.toContain("```json");
+      expect(result).not.toContain('"tools"');
+      expect(result).not.toContain('"tasks"');
+      expect(result).not.toContain('"tone"');
+      expect(result).not.toContain('"userName"');
+      expect(result).not.toContain('"assistantName"');
     });
 
     test("userPersona is included independently of onboarding context", () => {
-      // No BOOTSTRAP.md — the durable persona path after bootstrap is deleted.
       // User persona content now lives in `users/<slug>.md` and renders
       // via the `10-user-persona` bundled section in the static prefix.
       mkdirSync(join(TEST_DIR, "users"), { recursive: true });
@@ -417,25 +241,15 @@ describe("pre-chat onboarding contract", () => {
         // No onboardingContext — simulates post-onboarding conversation
       });
 
-      // Persona content appears in prompt even without bootstrap or onboarding
-      expect(result).toContain("# User Persona");
       expect(result).toContain("Prefers concise answers. Works in fintech.");
+      expect(result).toContain("# User Persona");
 
       // No onboarding section should be present
-      const bootstrap = bootstrapBlock(result);
-      expect(bootstrap).not.toContain("## First-Run User Context");
-      expect(bootstrap).not.toContain("First-Run Ritual");
+      expect(result).not.toContain("## First-Run User Context");
+      expect(result).not.toContain("First-Run Ritual");
     });
 
     test("userPersona appears alongside onboarding context during first run", () => {
-      writeFileSync(
-        join(TEST_DIR, "BOOTSTRAP.md"),
-        "# Bootstrap\n\nOnboarding flow.",
-      );
-
-      // User persona file renders via the `10-user-persona` section
-      // and the First-Run Ritual + onboarding context render via the
-      // `13-bootstrap` section — both in the static prefix.
       mkdirSync(join(TEST_DIR, "users"), { recursive: true });
       writeFileSync(
         join(TEST_DIR, "users", "default.md"),
@@ -451,15 +265,12 @@ describe("pre-chat onboarding contract", () => {
       const result = buildSystemPrompt({
         onboardingContext: context,
       });
-      const bootstrap = bootstrapBlock(result);
 
-      // Both persona and onboarding context appear in the static prefix
-      // (`10-user-persona` and `13-bootstrap` respectively)
       expect(result).toContain("# User Persona");
       expect(result).toContain("Likes bullet points.");
-      expect(bootstrap).toContain("## First-Run User Context");
-      expect(bootstrap).toContain("- Name: Dana");
-      expect(bootstrap).toContain("- Daily tools: Slack");
+      expect(result).toContain("## First-Run User Context");
+      expect(result).toContain("- Name: Dana");
+      expect(result).toContain("- Daily tools: Slack");
     });
   });
 });

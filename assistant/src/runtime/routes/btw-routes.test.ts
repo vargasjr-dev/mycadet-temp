@@ -262,7 +262,6 @@ describe("POST /v1/btw", () => {
     );
     expect(options!.systemPrompt).toEqual(
       buildSystemPrompt({
-        excludeBootstrap: true,
         excludeCustomPrefix: true,
         canSpawnSubagents: false,
       }),
