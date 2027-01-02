@@ -8,9 +8,11 @@ import { z } from "zod";
 
 import { prepareComputerUseObservation } from "../../daemon/computer-use-observation.js";
 import { findConversation } from "../../daemon/conversation-registry.js";
+import { HostCuProxy } from "../../daemon/host-cu-proxy.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { SAME_ACTOR_FORBIDDEN_DESCRIPTION } from "../auth/same-actor.js";
 import { get, resolvePendingInteraction } from "../pending-interactions.js";
+import { pendingHostReply } from "../pending-replies.js";
 import { ConflictError, NotFoundError } from "./errors.js";
 import { assertHostProxyResultBinding } from "./host-proxy-result-binding.js";
 import { parseBody } from "./parse-body.js";
@@ -64,7 +66,7 @@ async function handleHostCuResult({ body, headers }: RouteHandlerArgs) {
     timings,
   } = parseBody(HostCuResultBodySchema, body);
 
-  const peeked = get(requestId);
+  const peeked = get(requestId) ?? pendingHostReply(requestId);
   if (!peeked) {
     throw new NotFoundError("No pending interaction found for this requestId");
   }
@@ -75,6 +77,11 @@ async function handleHostCuResult({ body, headers }: RouteHandlerArgs) {
     );
   }
 
+  if ("finish" in peeked && !peeked.targetConnectionId) {
+    throw new ConflictError(
+      "Local desktop requests cannot accept remote results.",
+    );
+  }
   await assertHostProxyResultBinding({
     headers: headers,
     targetClientId: peeked.targetClientId,
@@ -84,19 +91,6 @@ async function handleHostCuResult({ body, headers }: RouteHandlerArgs) {
     missingClientIdMessage:
       "x-cadet-client-id header is missing for a targeted host CU request.",
   });
-
-  const conversation = peeked.conversationId
-    ? findConversation(peeked.conversationId)
-    : undefined;
-  if (!conversation) {
-    resolvePendingInteraction(requestId, "cancelled");
-    throw new NotFoundError("Conversation not found for host CU result");
-  }
-
-  if (!conversation.hostCuProxy) {
-    resolvePendingInteraction(requestId, "cancelled");
-    throw new NotFoundError("No host CU proxy for conversation");
-  }
 
   const observation = await prepareComputerUseObservation({
     axTree,
@@ -112,6 +106,46 @@ async function handleHostCuResult({ body, headers }: RouteHandlerArgs) {
     userGuidance,
     timings,
   });
+  if ("finish" in peeked) {
+    const proxy =
+      findConversation(peeked.conversationId)?.hostCuProxy ?? new HostCuProxy();
+    const result =
+      peeked.windowId === undefined
+        ? proxy.formatObservation(observation)
+        : proxy.formatObservation(
+            { ...observation, axDiff: undefined, secondaryWindows: undefined },
+            undefined,
+            false,
+            {
+              toolName: "computer_use_observe",
+              input: { capture_window_id: peeked.windowId },
+            },
+          );
+
+    if (
+      !peeked.finish({
+        content: result.content,
+        isError: result.isError,
+        screenshot: peeked.capture ? observation.screenshot : undefined,
+      })
+    ) {
+      throw new ConflictError("Host request already resolved or expired.");
+    }
+    return { accepted: true };
+  }
+  const conversation = peeked.conversationId
+    ? findConversation(peeked.conversationId)
+    : undefined;
+  if (!conversation) {
+    resolvePendingInteraction(requestId, "cancelled");
+    throw new NotFoundError("Conversation not found for host CU result");
+  }
+
+  if (!conversation.hostCuProxy) {
+    resolvePendingInteraction(requestId, "cancelled");
+    throw new NotFoundError("No host CU proxy for conversation");
+  }
+
   conversation.hostCuProxy.processObservation(requestId, observation);
 
   return { accepted: true };

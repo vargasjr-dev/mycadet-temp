@@ -2,32 +2,31 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mock, spyOn } from "bun:test";
 
+import { eq } from "drizzle-orm";
+
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import * as desktop from "../../clients/desktop.js";
 import { invokeClientExec } from "../../clients/exec.js";
-import { startHostRequests } from "../../clients/requests.js";
+import { findConversation } from "../../daemon/conversation-registry.js";
 import {
   deleteConversation,
-  findConversation,
   setConversation,
 } from "../../daemon/conversation-registry.js";
 import {
   finishMigrations,
   resetReadinessForTest,
 } from "../../daemon/daemon-readiness.js";
-import { HostCuProxy } from "../../daemon/host-cu-proxy.js";
 import { startCliIpcServer } from "../../ipc/assistant-server.js";
+import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import {
-  assistantEventHub,
-  setHubClientsForTesting,
-} from "../../runtime/assistant-event-hub.js";
+import { pendingInteractions } from "../../persistence/schema/pending-interactions.js";
+import { assistantEventHub } from "../../runtime/assistant-event-hub.js";
+import * as identity from "../../runtime/local-actor-identity.js";
 import { conversationRevealNonce } from "../../runtime/reveal-nonce.js";
 import { ForbiddenError } from "../../runtime/routes/errors.js";
+import { ROUTES as bashRoutes } from "../../runtime/routes/host-bash-routes.js";
 import { ROUTES as hostRoutes } from "../../runtime/routes/host-cu-routes.js";
-import { ToolExecutor } from "../../tools/executor.js";
-import { initializeTools } from "../../tools/registry.js";
 import { shellTool } from "../../tools/terminal/shell.js";
 import type { ToolContext } from "../../tools/types.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
@@ -51,29 +50,66 @@ const context: ToolContext = {
   trustClass: "guardian",
   workingDir: import.meta.dir,
 };
+let subs: { dispose(): void }[] = [];
+let skipReply = false;
+const events: string[] = [];
 function connect(...ids: string[]) {
-  setHubClientsForTesting({
-    listClientsByCapability: (capability) =>
-      ids.map((clientId) => ({
-        clientId,
-        actorPrincipalId: clientId === "other" ? "bob" : "alice",
-        interfaceId: "macos",
-        capabilities: [capability],
-      })),
-  });
+  for (const sub of subs) {
+    sub.dispose();
+  }
+  subs = ids.map((clientId) =>
+    assistantEventHub.subscribe({
+      type: "client",
+      clientId,
+      actorPrincipalId: clientId === "other" ? "bob" : "alice",
+      interfaceId: "macos",
+      capabilities: ["host_cu", "host_bash", "host_cu_annotate"],
+      async callback({ message }) {
+        events.push(message.type);
+        if (
+          message.type !== "host_bash_request" &&
+          message.type !== "host_cu_request"
+        ) {
+          return;
+        }
+        const { requestId } = message;
+        const headers = {
+          "x-cadet-client-id": clientId,
+          "x-cadet-actor-principal-id": "alice",
+        };
+        if (message.type === "host_bash_request") {
+          calls.push({
+            name: "host_bash",
+            input: { target_client_id: clientId, command: message.command },
+          });
+          if (!skipReply) {
+            await bashRoutes[0].handler({
+              headers,
+              body: { requestId, stdout: "shell result", exitCode: 0 },
+            });
+          }
+        } else {
+          calls.push({ name: message.toolName, input: message.input });
+          if (!skipReply) {
+            await hostRoutes[0].handler({
+              headers,
+              body: { requestId, executionResult: "tree" },
+            });
+          }
+        }
+      },
+    }),
+  );
 }
 beforeAll(async () => {
   await initializeDb();
-  await initializeTools();
 }, 30000);
 beforeEach(async () => {
   finishMigrations();
-  const close = await startCliIpcServer();
-  const unsubscribe = startHostRequests();
-  stop = () => {
-    unsubscribe();
-    close();
-  };
+  stop = await startCliIpcServer();
+  spyOn(identity, "findLocalGuardianPrincipalId").mockResolvedValue("alice");
+  skipReply = false;
+  events.length = 0;
   calls.length = 0;
   connect("mac", "other");
   guardian = true;
@@ -97,12 +133,6 @@ beforeEach(async () => {
   );
   process.env.__CONVERSATION_ID = id;
   process.env.__REVEAL_NONCE = conversationRevealNonce(id);
-  spyOn(ToolExecutor.prototype, "execute").mockImplementation(
-    async (name, input) => {
-      calls.push({ name, input });
-      return { content: "ok", isError: false };
-    },
-  );
   spyOn(desktop, "dispatchDesktopAction").mockImplementation(
     async (_ctx, name, input) => {
       calls.push({ name, input });
@@ -124,11 +154,11 @@ beforeEach(async () => {
   );
 });
 afterEach(() => {
+  connect();
   deleteConversation(id);
   mock.restore();
   stop?.();
   resetReadinessForTest();
-  setHubClientsForTesting();
 });
 const run = (...args: string[]) =>
   runCliCommand(registerClientsCommand, ["clients", "exec", ...args]);
@@ -140,9 +170,7 @@ test("action-specific flags, positional text and quote-safe host argv", async ()
   expect(calls[0]).toMatchObject({
     name: "computer_use_click",
     input: {
-      target_client_id: "mac",
       element_id: 42,
-      target: "connected-computer",
     },
   });
   expect((await run("mac", "type", "Hello world")).exitCode).toBe(0);
@@ -180,7 +208,6 @@ test("action-specific flags, positional text and quote-safe host argv", async ()
     ).exitCode,
   ).toBe(0);
   expect(calls[3]?.input).toEqual({
-    target_client_id: "mac",
     marks: [{ target: "Save", caption: "Click Save" }],
   });
 });
@@ -240,6 +267,7 @@ test("untrusted turns cannot dispatch desktop or host commands", async () => {
 test("cancelled and expired conversations cannot dispatch", async () => {
   controller.abort();
   expect((await run("mac", "observe")).exitCode).toBe(1);
+  connect();
   deleteConversation(id);
   expect((await run("mac", "observe")).exitCode).toBe(1);
   expect(calls).toEqual([]);
@@ -251,7 +279,7 @@ test("screenshots are opt-in files, never shell content blocks", async () => {
       command:
         '"' +
         process.execPath +
-        '" ../../cli.ts clients exec mac observe --output "' +
+        '" ../../cli.ts clients exec assistant-desktop observe --output "' +
         output +
         '"',
       activity: "Inspect screen",
@@ -261,9 +289,11 @@ test("screenshots are opt-in files, never shell content blocks", async () => {
   expect(result.content.trim()).toBe("tree");
   expect(result.contentBlocks).toBeUndefined();
   expect(await Bun.file(output).text()).toBe("image");
-  expect(calls[0]?.input.include_screenshot).toBe(true);
+
   expect(calls[0]?.input).not.toHaveProperty("output");
-  expect((await run("mac", "observe", "--output", output)).exitCode).toBe(1);
+  expect(
+    (await run("assistant-desktop", "observe", "--output", output)).exitCode,
+  ).toBe(1);
 }, 30000);
 test("CLI parses action-specific arguments", async () => {
   expect(await actionInput("scroll", ["--direction", "down"])).toMatchObject({
@@ -281,10 +311,7 @@ test("CLI parses action-specific arguments", async () => {
 });
 
 test("a shell subprocess receives only the bound desktop's HTTP result", async () => {
-  mock.restore();
-  setHubClientsForTesting();
-  const conv = findConversation(id)!;
-  conv.hostCuProxy = new HostCuProxy();
+  connect();
   const seen: string[] = [];
   let refused = false;
   const sub = assistantEventHub.subscribe({
@@ -334,37 +361,52 @@ test("a shell subprocess receives only the bound desktop's HTTP result", async (
   }
 }, 30000);
 
-test("a withdrawn SQLite request cancels the live dispatch", async () => {
-  const { reserveReply, pendingReplyTag } =
-    await import("../../runtime/pending-replies.js");
-  const pending = reserveReply(id, "host_cu", conversationRevealNonce(id), {
-    target: "mac",
-    action: "observe",
-    input: {},
-    capture: false,
-  });
-  const cancelled = Promise.withResolvers<void>();
-  spyOn(desktop, "dispatchDesktopAction").mockImplementation(
-    async (_ctx, _name, _input, signal) => {
-      signal!.addEventListener("abort", () => cancelled.resolve(), {
-        once: true,
-      });
-      await cancelled.promise;
-      return { content: "cancelled", isError: true };
-    },
+test("interrupted host requests withdraw the same request and cancel on the desktop", async () => {
+  skipReply = true;
+  const cancel = new AbortController();
+  const pending = invokeClientExec(
+    "mac",
+    "bash",
+    { command: "pwd" },
+    false,
+    cancel.signal,
   );
-  try {
-    await assistantEventHub.publish(
-      {
-        id: pending.requestId,
-        emittedAt: new Date().toISOString(),
-        message: { type: "sync_changed", tags: [pendingReplyTag] },
-      },
-      { processOnly: true },
-    );
-    pending.close();
-    await cancelled.promise;
-  } finally {
-    pending.close();
+  for (let i = 0; i < 200 && !calls.length; i++) {
+    await Bun.sleep(10);
   }
+  cancel.abort();
+  await expect(pending).rejects.toThrow();
+  expect(events).toEqual(["host_bash_request", "host_bash_cancel"]);
+  expect(
+    getDb()
+      .select()
+      .from(pendingInteractions)
+      .where(eq(pendingInteractions.conversationId, id))
+      .all(),
+  ).toEqual([]);
+});
+test("Bash returns stdout directly and desktop actions do not publish sync events", async () => {
+  const result = await invokeClientExec("mac", "bash", { command: "pwd" });
+  expect(result.content).toBe("shell result");
+  await invokeClientExec("mac", "observe", {});
+  expect(events).toEqual(["host_bash_request", "host_cu_request"]);
+});
+test("done restores the pointer and resets the conversation step budget", async () => {
+  await invokeClientExec("mac", "observe", {});
+  expect(findConversation(id)?.hostCuProxy?.stepCount).toBe(1);
+  expect(
+    (await invokeClientExec("mac", "done", { summary: "finished" })).content,
+  ).toBe("finished");
+  expect(findConversation(id)?.hostCuProxy?.stepCount).toBe(0);
+  expect(events).toEqual(["host_cu_request", "host_cu_cancel"]);
+});
+test("Zod rejects invalid nested actions before a host event can be sent", async () => {
+  for (const [action, input] of [
+    ["sequence", { actions: [{ action: "unknown" }], reasoning: "test" }],
+    ["point-at", { marks: [{}] }],
+    ["observe", { capture_window_id: -1 }],
+  ] as const) {
+    expect((await invokeClientExec("mac", action, input)).isError).toBe(true);
+  }
+  expect(events).toEqual([]);
 });

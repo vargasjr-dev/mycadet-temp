@@ -1,7 +1,6 @@
 /**
  * Workspace registry. SQLite holds the shared listing and durable plugin requests.
- * CLI host requests use expiring rows in pending-replies.ts. The live
- * proxy still owns device binding, cancellation and observation state.
+ * CLI host requests use expiring, device-bound reply rows in pending-replies.ts.
  * Only the originating process owns live callbacks and timers for
  * confirmation, secret, host_bash, host_file, host_cu, host_browser, and
  * host_transfer interactions.

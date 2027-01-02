@@ -10,12 +10,6 @@
  * shared `AssistantEventEnvelopeSchema` and republishes it on the daemon's
  * `assistantEventHub`, where real subscribers observe it.
  *
- * The route does not filter host-proxy (`host_*`) events: the security
- * boundary for privileged host execution sits with the host proxies, which
- * gate every `host_*` message (risk classification, user approval) on the
- * desktop client before it runs. This is a raw transport for the processes
- * that own a conversation's turn.
- *
  * IPC-only: registered directly on the assistant IPC server (see
  * `assistant-server.ts`), never in the shared `ROUTES` array.
  */
@@ -38,6 +32,17 @@ export async function handleEventsPublish({
   body = {},
 }: RouteHandlerArgs): Promise<{ ok: true }> {
   const { event, options } = EventsPublishParamsSchema.parse(body);
+  const message = event.message;
+  if (
+    message.type === "host_cu_request" ||
+    message.type === "host_cu_cancel" ||
+    message.type === "host_bash_request"
+  ) {
+    const { prepareHostEvent } = await import("../../clients/host-event.js");
+    if (prepareHostEvent(message, options)) {
+      return { ok: true };
+    }
+  }
   // A forwarded event comes from a process where seq stamping is disabled
   // (a worker), so it arrives with no `seq` and was never buffered for SSE
   // replay. The daemon is the seq authority, so stamp + buffer here — at the

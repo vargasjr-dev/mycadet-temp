@@ -7,9 +7,14 @@
 import { z } from "zod";
 
 import { HostBashProxy } from "../../daemon/host-bash-proxy.js";
+import { formatShellOutput } from "../../tools/shared/shell-output.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
 import { SAME_ACTOR_FORBIDDEN_DESCRIPTION } from "../auth/same-actor.js";
 import { get } from "../pending-interactions.js";
+import {
+  hostShellTimeoutSeconds,
+  pendingHostReply,
+} from "../pending-replies.js";
 import { ConflictError, NotFoundError } from "./errors.js";
 import { assertHostProxyResultBinding } from "./host-proxy-result-binding.js";
 import { parseBody } from "./parse-body.js";
@@ -50,7 +55,7 @@ async function handleHostBashResult({ body, headers }: RouteHandlerArgs) {
     body,
   );
 
-  const peeked = get(requestId);
+  const peeked = get(requestId) ?? pendingHostReply(requestId);
   if (!peeked) {
     throw new NotFoundError("No pending interaction found for this requestId");
   }
@@ -61,6 +66,11 @@ async function handleHostBashResult({ body, headers }: RouteHandlerArgs) {
     );
   }
 
+  if ("finish" in peeked && !peeked.targetConnectionId) {
+    throw new ConflictError(
+      "Local desktop requests cannot accept remote results.",
+    );
+  }
   await assertHostProxyResultBinding({
     headers,
     targetClientId: peeked.targetClientId,
@@ -71,6 +81,19 @@ async function handleHostBashResult({ body, headers }: RouteHandlerArgs) {
       "x-cadet-client-id header is required for targeted host bash requests",
   });
 
+  if ("finish" in peeked) {
+    const result = formatShellOutput(
+      stdout ?? "",
+      stderr ?? "",
+      exitCode ?? null,
+      timedOut ?? false,
+      hostShellTimeoutSeconds,
+    );
+    if (!peeked.finish({ content: result.content, isError: result.isError })) {
+      throw new ConflictError("Host request already resolved or expired.");
+    }
+    return { accepted: true };
+  }
   HostBashProxy.instance.resolveResult(requestId, {
     stdout: stdout ?? "",
     stderr: stderr ?? "",

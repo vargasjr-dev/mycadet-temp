@@ -55,7 +55,7 @@ describe("forwardEventPublishToDaemon", () => {
     await expect(
       forwardEventPublishToDaemon(
         event(),
-        { processOnly: true },
+        { targetClientId: "desktop" },
         { required: true },
       ),
     ).rejects.toThrow("connect failed");

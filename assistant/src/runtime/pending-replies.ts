@@ -6,13 +6,31 @@ import {
   randomUUID,
 } from "node:crypto";
 
-import { and, eq, gt, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lte } from "drizzle-orm";
+import { z } from "zod";
 
 import { getDb } from "../persistence/db-connection.js";
 import { pendingInteractions as rows } from "../persistence/schema/pending-interactions.js";
 import { alive } from "./pending-store.js";
+import { existingConversationNonce } from "./reveal-nonce.js";
 
-export const pendingReplyTag = "pending-interactions:requests";
+// Store the expected responder and output preferences. Command text travels on the
+// targeted event and is never queued in SQLite.
+const bindingSchema = z.union([
+  z.strictObject({
+    targetClientId: z.literal("assistant-desktop"),
+    capture: z.boolean().optional(),
+  }),
+  z.strictObject({
+    targetClientId: z.string().min(1),
+    targetActorPrincipalId: z.string().min(1),
+    targetConnectionId: z.string().min(1),
+    capture: z.boolean().optional(),
+    windowId: z.number().int().positive().optional(),
+  }),
+]);
+type Binding = z.infer<typeof bindingSchema>;
+
 type Kind = "host_bash" | "host_cu";
 type Scope = {
   requestId: string;
@@ -22,6 +40,8 @@ type Scope = {
   expiresAt: number;
 };
 const ttl = 120_000;
+// Leave five seconds for the device to return a timeout result.
+export const hostShellTimeoutSeconds = ttl / 1000 - 5;
 
 export function purgeExpiredReplies() {
   getDb().delete(rows).where(lte(rows.expiresAt, Date.now())).run();
@@ -84,7 +104,7 @@ export function reserveReply(
   conversationId: string,
   kind: Kind,
   nonce: string,
-  request: unknown,
+  binding: Binding,
 ) {
   const db = getDb();
   const s = {
@@ -96,7 +116,10 @@ export function reserveReply(
   };
   purgeExpiredReplies();
   db.insert(rows)
-    .values({ ...s, prompt: seal(key(nonce, s, "request"), request) })
+    .values({
+      ...s,
+      prompt: seal(key(nonce, s, "request"), bindingSchema.parse(binding)),
+    })
     .run();
   function close() {
     db.delete(rows).where(match(s)).run();
@@ -107,10 +130,7 @@ export function reserveReply(
     async wait(signal?: AbortSignal) {
       try {
         const query = db
-          .select({
-            reply: rows.reply,
-            unclaimed: sql<number>`${rows.prompt} is not null`,
-          })
+          .select({ reply: rows.reply, answer: rows.answer })
           .from(rows)
           .where(match(s))
           .prepare();
@@ -120,11 +140,7 @@ export function reserveReply(
           if (!row) {
             throw new Error("Client request cancelled.");
           }
-          // The hub calls subscribers synchronously before acknowledging the wake.
-          if (row.unclaimed) {
-            throw new Error("The daemon did not claim the client request.");
-          }
-          if (row.reply !== null) {
+          if (row.answer === "replied" && row.reply !== null) {
             return open(key(nonce, s, "reply"), row.reply);
           }
           await Bun.sleep(50);
@@ -137,15 +153,18 @@ export function reserveReply(
   };
 }
 
-// Only the first wake can take the prompt. A duplicate notification or late
-// completion cannot dispatch again, create a row, or replace a delivered reply.
-export function claimReply(
-  requestId: string,
-  nonceFor: (conversationId: string) => string | undefined,
-) {
+// Result routes also serve the native in-process proxies. Only look up
+// expiring CLI reservations on a miss in the live registry.
+export function pendingHostReply(requestId: string) {
   const db = getDb();
   const row = db
-    .select()
+    .select({
+      conversationId: rows.conversationId,
+      expiresAt: rows.expiresAt,
+      kind: rows.kind,
+      resolverPid: rows.resolverPid,
+      prompt: rows.prompt,
+    })
     .from(rows)
     .where(
       and(
@@ -153,80 +172,60 @@ export function claimReply(
         gt(rows.expiresAt, Date.now()),
         isNotNull(rows.prompt),
         isNull(rows.reply),
+        isNull(rows.answer),
       ),
     )
     .get();
   if (
-    !row ||
-    !row.conversationId ||
+    !row?.conversationId ||
     !row.expiresAt ||
     typeof row.prompt !== "string" ||
-    (row.kind !== "host_cu" && row.kind !== "host_bash")
+    (row.kind !== "host_cu" && row.kind !== "host_bash") ||
+    !alive(row.resolverPid)
   ) {
     return;
   }
   const s: Scope = {
-    ...row,
+    requestId,
     conversationId: row.conversationId,
-    expiresAt: row.expiresAt,
     kind: row.kind,
+    expiresAt: row.expiresAt,
+    resolverPid: row.resolverPid,
   };
-  const pending = and(match(s), isNull(rows.reply));
-  const drop = () => db.delete(rows).where(pending).run();
-  const nonce = nonceFor(s.conversationId);
-  if (!nonce || !alive(s.resolverPid)) {
-    drop();
-    return;
+  const nonce = existingConversationNonce(s.conversationId);
+  if (!nonce) {
+    throw new Error("Expired conversation.");
   }
-  let payload: unknown;
+  let binding: Binding;
   try {
-    payload = open(key(nonce, s, "request"), row.prompt);
+    binding = bindingSchema.parse(open(key(nonce, s, "request"), row.prompt));
   } catch {
-    drop();
-    return;
+    throw new Error("Invalid host request binding.");
   }
-
-  if (
-    !db
-      .update(rows)
-      .set({ prompt: null })
-      .where(
-        and(
-          pending,
-          eq(rows.prompt, row.prompt),
-          gt(rows.expiresAt, Date.now()),
-        ),
-      )
-      .returning({ id: rows.requestId })
-      .get()
-  ) {
-    return;
-  }
-  const exists = db
-    .select({ id: rows.requestId })
-    .from(rows)
-    .where(pending)
-    .prepare();
-  const active = () =>
-    Date.now() < s.expiresAt && alive(s.resolverPid) && !!exists.get();
   return {
-    expiresAt: s.expiresAt,
-    conversationId: s.conversationId,
+    targetActorPrincipalId: undefined,
+    windowId: undefined,
+    targetConnectionId: undefined,
+    ...binding,
     kind: s.kind,
-    payload,
-    active,
-    drop,
+    conversationId: s.conversationId,
     finish(value: unknown) {
-      if (!active()) {
-        drop();
-        return;
-      }
-      db.update(rows)
-        .set({ reply: seal(key(nonce, s, "reply"), value) })
+      // The conditional write is the single winner even if two POST handlers
+      // validated the same binding before asynchronous image processing.
+      return !!db
+        .update(rows)
+        .set({ answer: "replied", reply: seal(key(nonce, s, "reply"), value) })
         .where(
-          and(pending, isNull(rows.prompt), gt(rows.expiresAt, Date.now())),
+          and(
+            match(s),
+            eq(rows.prompt, row.prompt),
+            isNull(rows.answer),
+            isNull(rows.reply),
+            gt(rows.expiresAt, Date.now()),
+          ),
         )
-        .run();
+        .returning({ id: rows.requestId })
+        .get();
     },
   };
 }

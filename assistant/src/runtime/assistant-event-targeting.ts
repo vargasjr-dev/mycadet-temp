@@ -38,9 +38,6 @@ export function matchesTargeting(
     return true;
   }
   const isClient = subscriber.type === "client";
-  if (targeting.processOnly && isClient) {
-    return false;
-  }
 
   // Self-echo suppression: the client that originated a mutation does not
   // receive its own invalidation back.

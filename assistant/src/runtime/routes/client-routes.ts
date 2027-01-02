@@ -109,6 +109,12 @@ export const ROUTES: RouteDefinition[] = [
       return {
         clients: filtered.map((c) => ({
           clientId: c.clientId,
+          ...(headers?.["x-cadet-principal-type"] === "local"
+            ? {
+                connectionId: c.connectionId,
+                actorPrincipalId: c.actorPrincipalId,
+              }
+            : {}),
           interfaceId: c.interfaceId,
           capabilities: c.capabilities,
           machineName: c.machineName,
