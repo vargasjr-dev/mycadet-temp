@@ -1,4 +1,4 @@
-import { and, count, desc, eq, lt, notInArray, or } from "drizzle-orm";
+import { and, count, desc, eq, lt, or, sql } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
 import { runAsyncSqlite } from "../persistence/db-async-query.js";
@@ -15,6 +15,7 @@ export interface ToolInvocationRecord {
   input: string;
   result: string;
   decision: string;
+  isError?: boolean;
   riskLevel: string;
   matchedTrustRuleId?: string;
   durationMs: number;
@@ -38,6 +39,7 @@ export function recordToolInvocation(record: ToolInvocationRecord): void {
       input: record.input,
       result: record.result,
       decision: record.decision,
+      isError: record.isError,
       riskLevel: record.riskLevel,
       matchedTrustRuleId: record.matchedTrustRuleId,
       durationMs: record.durationMs,
@@ -73,25 +75,13 @@ export function getRecentInvocations(limit: number) {
     .all();
 }
 
-/**
- * What came of a tool call, as a person reads it. `decision` holds how the
- * call was allowed ("allow", "prompt", "guardian_auto_approve", …) for calls
- * that ran, and "error" or "denied" for the two that did not finish.
- */
 export type ToolInvocationOutcome = "ran" | "failed" | "blocked";
 
-const FAILED_DECISION = "error";
-const BLOCKED_DECISION = "denied";
-
-export function toolInvocationOutcome(decision: string): ToolInvocationOutcome {
-  if (decision === FAILED_DECISION) {
-    return "failed";
-  }
-  if (decision === BLOCKED_DECISION) {
-    return "blocked";
-  }
-  return "ran";
-}
+// "Ran" includes legacy calls whose returned error flag was never recorded.
+const outcome = sql<ToolInvocationOutcome>`case
+  when ${toolInvocations.decision} = 'denied' then 'blocked'
+  when ${toolInvocations.decision} = 'error' or ${toolInvocations.isError} = 1 then 'failed'
+  else 'ran' end`;
 
 /** Where a page of {@link listToolInvocations} ends: its last row. */
 export interface ToolInvocationCursor {
@@ -132,18 +122,13 @@ export function listToolInvocations(filter: ToolInvocationFilter) {
   if (filter.toolName) {
     conditions.push(eq(toolInvocations.toolName, filter.toolName));
   }
-  if (filter.outcome === "failed") {
-    conditions.push(eq(toolInvocations.decision, FAILED_DECISION));
-  } else if (filter.outcome === "blocked") {
-    conditions.push(eq(toolInvocations.decision, BLOCKED_DECISION));
-  } else if (filter.outcome === "ran") {
-    conditions.push(
-      notInArray(toolInvocations.decision, [FAILED_DECISION, BLOCKED_DECISION]),
-    );
+  if (filter.outcome) {
+    conditions.push(eq(outcome, filter.outcome));
   }
   return getDb()
     .select({
       invocation: toolInvocations,
+      outcome,
       conversationTitle: conversations.title,
     })
     .from(toolInvocations)
@@ -155,10 +140,10 @@ export function listToolInvocations(filter: ToolInvocationFilter) {
     .orderBy(desc(toolInvocations.createdAt), desc(toolInvocations.id))
     .limit(filter.limit)
     .all()
-    .map(({ invocation, conversationTitle }) => ({
+    .map(({ invocation, conversationTitle, outcome }) => ({
       ...invocation,
       conversationTitle,
-      outcome: toolInvocationOutcome(invocation.decision),
+      outcome,
     }));
 }
 

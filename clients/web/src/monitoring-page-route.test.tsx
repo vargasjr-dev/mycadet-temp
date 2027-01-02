@@ -1,5 +1,5 @@
 /**
- * Settings → Activity over the real query hook, with the assistant stubbed at
+ * Settings → Monitoring over the real query hook, with the assistant stubbed at
  * the daemon client's `fetch`.
  */
 
@@ -20,7 +20,7 @@ import { client as daemonClient } from "@/generated/daemon/client.gen";
 import type { ToolActivity } from "@/domains/settings/activity/use-tool-activity";
 import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
 
-import { ActivityPage } from "./activity-page";
+import { MonitoringPage } from "./monitoring-page-route";
 
 function makeActivity(overrides: Partial<ToolActivity> = {}): ToolActivity {
   return {
@@ -30,18 +30,11 @@ function makeActivity(overrides: Partial<ToolActivity> = {}): ToolActivity {
     toolName: "bash",
     input: '{"command":"ls -la"}',
     result: "total 0",
-    decision: "allow",
     outcome: "ran",
     riskLevel: "Low",
-    matchedTrustRuleId: null,
     durationMs: 120,
     createdAt: Date.now() - 60_000,
-    argBytes: null,
-    resultBytes: null,
-    provider: null,
     model: null,
-    inferenceProfile: null,
-    inferenceProfileSource: null,
     ...overrides,
   };
 }
@@ -86,7 +79,6 @@ beforeEach(() => {
           id: "inv-2",
           toolName: "web_fetch",
           outcome: "blocked",
-          decision: "denied",
           result: "denied",
           conversationTitle: null,
         }),
@@ -111,13 +103,13 @@ function renderPage() {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <ActivityPage />
+        <MonitoringPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-describe("ActivityPage", () => {
+describe("MonitoringPage", () => {
   test("lists tool calls with their outcome and conversation", async () => {
     renderPage();
     expect(await screen.findByText("bash")).toBeTruthy();
@@ -137,6 +129,23 @@ describe("ActivityPage", () => {
         .getByRole("link", { name: "Open conversation" })
         .getAttribute("href"),
     ).toContain("conv-1");
+  });
+
+  test("opens one conversation's tool history and returns to all conversations", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByText("bash"));
+    await userEvent.click(
+      screen.getByRole("link", { name: "Tool calls in this conversation" }),
+    );
+    await waitFor(() =>
+      expect(queries.at(-1)?.get("conversationId")).toBe("conv-1"),
+    );
+    await userEvent.click(
+      screen.getByRole("link", { name: "All conversations" }),
+    );
+    await waitFor(() =>
+      expect(queries.at(-1)?.has("conversationId")).toBe(false),
+    );
   });
 
   test("load more fetches the next page with the cursor", async () => {

@@ -55,6 +55,7 @@ export function ProgressAgentsCard({
         <SideControlPresence>
           <AgentsControl
             activity={activity}
+            conversationId={conversationId}
             data-testid="progress-agents-toggle"
           />
         </SideControlPresence>

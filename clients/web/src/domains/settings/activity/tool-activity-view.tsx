@@ -2,9 +2,6 @@
  * The assistant's tool calls, newest first, with filters for the outcome and
  * the tool. A row opens to show the call's input and the start of its result.
  *
- * The assistant redacts secrets from both before they are stored, so they
- * are shown as they arrive. The log is trimmed by the assistant's audit
- * retention, so it is never called complete.
  */
 
 import {
@@ -138,7 +135,11 @@ export function ToolActivityView({
             style={{ borderColor: "var(--border-base)" }}
           >
             {invocations.map((invocation) => (
-              <ActivityRow key={invocation.id} invocation={invocation} />
+              <ActivityRow
+                key={invocation.id}
+                invocation={invocation}
+                scoped={Boolean(filter.conversationId)}
+              />
             ))}
           </Collapsible.Root>
           {hasNextPage ? (
@@ -202,7 +203,13 @@ function formatInput(input: string): string {
   }
 }
 
-function ActivityRow({ invocation }: { invocation: ToolActivity }) {
+function ActivityRow({
+  invocation,
+  scoped,
+}: {
+  invocation: ToolActivity;
+  scoped: boolean;
+}) {
   const { t } = useTranslation("settings");
   const when = new Date(invocation.createdAt).toISOString();
   return (
@@ -264,6 +271,19 @@ function ActivityRow({ invocation }: { invocation: ToolActivity }) {
           >
             {t("activity.openConversation")}
           </Link>
+          {!scoped && (
+            <>
+              {" · "}
+              <Link
+                className="underline underline-offset-2"
+                to={routes.settings.monitoringForConversation(
+                  invocation.conversationId,
+                )}
+              >
+                {t("activity.conversationTools")}
+              </Link>
+            </>
+          )}
         </p>
       </Collapsible.Content>
     </Collapsible.Item>

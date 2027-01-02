@@ -38,7 +38,7 @@ export const PANEL_IDS = [
   "sounds",
   "privacy",
   "billing",
-  "activity",
+  "monitoring",
   "community",
   "assistant-status",
   "debug",
@@ -111,9 +111,9 @@ export const SETTINGS_SIDEBAR: SidebarItem[] = [
     icon: BarChart3,
   },
   {
-    id: "activity",
-    label: "Activity",
-    href: routes.settings.activity,
+    id: "monitoring",
+    label: "Monitoring",
+    href: routes.settings.monitoring,
     icon: Activity,
   },
   {

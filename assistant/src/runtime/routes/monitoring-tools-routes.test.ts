@@ -3,22 +3,25 @@ import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
 import { getSqlite } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { auditListResponseSchema, ROUTES } from "./audit-routes.js";
 import { BadRequestError } from "./errors.js";
+import {
+  monitoringToolsResponseSchema,
+  ROUTES,
+} from "./monitoring-tools-routes.js";
 
 const NOW = 1_800_000_000_000;
 
-function auditList() {
-  const route = ROUTES.find((r) => r.operationId === "audit_list");
+function monitoringTools() {
+  const route = ROUTES.find((r) => r.operationId === "monitoring_tools");
   if (!route) {
-    throw new Error("no audit_list route");
+    throw new Error("no monitoring_tools route");
   }
   return route;
 }
 
 async function list(queryParams: Record<string, string> = {}) {
-  return auditListResponseSchema.parse(
-    await auditList().handler({ queryParams }),
+  return monitoringToolsResponseSchema.parse(
+    await monitoringTools().handler({ queryParams }),
   );
 }
 
@@ -43,9 +46,20 @@ beforeEach(() => {
   getSqlite().run("DELETE FROM tool_invocations");
 });
 
-describe("audit_list", () => {
+describe("monitoring_tools", () => {
   test("the app can read it, not only the local CLI", () => {
-    expect(auditList().policy?.allowedPrincipalTypes).toContain("actor");
+    expect(monitoringTools().policy?.allowedPrincipalTypes).toContain("actor");
+  });
+
+  test("redacts legacy inputs and error results before returning them", async () => {
+    add("legacy", NOW);
+    getSqlite().run("UPDATE tool_invocations SET input = ?, result = ?", [
+      JSON.stringify({ password: "hidden-value" }),
+      JSON.stringify([{ password: "another-secret" }]),
+    ]);
+    const row = (await list()).invocations[0];
+    expect(row.input).not.toContain("hidden-value");
+    expect(row.result).not.toContain("another-secret");
   });
 
   test("pages through the log with nextCursor, naming the tools on the first page", async () => {

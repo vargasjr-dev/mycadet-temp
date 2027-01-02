@@ -1128,7 +1128,6 @@
     "sounds": "聲音",
     "privacy": "權限與隱私",
     "usage": "用量",
-    "activity": "活動",
     "community": "社群",
     "debug": "偵錯",
     "title": "設定"
@@ -1324,7 +1323,10 @@
     "enable": "啟用通知"
   },
   "activity": {
-    "description": "你的助理使用過的所有工具，最新的在前。輸入和結果已移除機密資訊。較舊的記錄會在一段時間後清除。",
+    "title": "監控",
+    "allConversations": "所有對話",
+    "conversationTools": "此對話中的工具呼叫",
+    "description": "最近的工具呼叫，最新的在前。展開呼叫即可查看輸入和結果預覽。",
     "allOutcomes": "所有結果",
     "allTools": "所有工具",
     "outcomeFilterAria": "依結果篩選",

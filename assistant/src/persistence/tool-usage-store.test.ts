@@ -12,7 +12,6 @@ import {
   listInvokedToolNames,
   listToolInvocations,
   rotateToolInvocations,
-  toolInvocationOutcome,
 } from "./tool-usage-store.js";
 
 // ---------------------------------------------------------------------------
@@ -287,14 +286,12 @@ describe("listing tool invocations", () => {
     expect(listInvokedToolNames()).toEqual(["bash", "web_fetch"]);
   });
 
-  test("every way a call is allowed counts as ran", () => {
-    for (const decision of [
-      "allow",
-      "prompt",
-      "guardian_auto_approve",
-      "platform_auto_approve",
-    ]) {
-      expect(toolInvocationOutcome(decision)).toBe("ran");
-    }
+  test("an allowed tool returning an error counts as failed", () => {
+    add({ id: "returned-error", createdAt: NOW, decision: "allow" });
+    getSqlite().run("UPDATE tool_invocations SET is_error = 1");
+    expect(
+      listToolInvocations({ limit: 10, outcome: "failed" })[0].outcome,
+    ).toBe("failed");
+    expect(listToolInvocations({ limit: 10, outcome: "ran" })).toEqual([]);
   });
 });

@@ -1228,7 +1228,6 @@
     "sounds": "Sounds",
     "privacy": "Permissions & Privacy",
     "usage": "Usage",
-    "activity": "Activity",
     "community": "Community",
     "debug": "Debug",
     "title": "Settings"
@@ -1333,7 +1332,10 @@
     "enable": "Enable notifications"
   },
   "activity": {
-    "description": "Every tool your assistant used, newest first. Inputs and results are shown with secrets removed. Older entries are cleared after a while.",
+    "title": "Monitoring",
+    "allConversations": "All conversations",
+    "conversationTools": "Tool calls in this conversation",
+    "description": "Recent tool calls, newest first. Open a call to see its input and result preview.",
     "allOutcomes": "All outcomes",
     "allTools": "All tools",
     "outcomeFilterAria": "Filter by outcome",

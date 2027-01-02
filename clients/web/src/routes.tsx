@@ -70,7 +70,18 @@ function ChatLayoutRoute() {
   );
 }
 
+function MonitoringRedirect() {
+  const [params] = useSearchParams();
+  return (
+    <Navigate
+      to={{ pathname: routes.settings.monitoring, search: params.toString() }}
+      replace
+    />
+  );
+}
+
 export const routeTree = [
+  { path: "/settings/monitoring", Component: MonitoringRedirect },
   {
     path: "/assistant/bundle/confirm",
     ErrorBoundary: RouteErrorBoundary,
@@ -379,11 +390,11 @@ export const routeTree = [
                     },
                   },
                   {
-                    path: "activity",
+                    path: "monitoring",
                     lazy: {
                       Component: () =>
-                        import("@/domains/settings/pages/activity-page").then(
-                          (m) => m.ActivityPage,
+                        import("@/monitoring-page-route").then(
+                          (m) => m.MonitoringPage,
                         ),
                     },
                   },

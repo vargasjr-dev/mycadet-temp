@@ -1,15 +1,16 @@
 import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 
-import { auditGet } from "@/generated/daemon/sdk.gen";
+import { monitoringToolsGet } from "@/generated/daemon/sdk.gen";
 import type {
-  AuditGetData,
-  AuditGetResponse,
+  MonitoringToolsGetData,
+  MonitoringToolsGetResponse,
 } from "@/generated/daemon/types.gen";
 
-export type ToolActivity = AuditGetResponse["invocations"][number];
+export type ToolActivity = MonitoringToolsGetResponse["invocations"][number];
 export type ToolActivityOutcome = ToolActivity["outcome"];
 
 export interface ToolActivityFilter {
+  conversationId?: string;
   toolName?: string;
   outcome?: ToolActivityOutcome;
 }
@@ -22,14 +23,15 @@ export function toolActivityQueryOptions(
 ) {
   return infiniteQueryOptions({
     queryKey: ["toolActivity", assistantId, filter],
-    queryFn: async ({ pageParam }): Promise<AuditGetResponse> => {
-      const query: AuditGetData["query"] = {
+    queryFn: async ({ pageParam }): Promise<MonitoringToolsGetResponse> => {
+      const query: MonitoringToolsGetData["query"] = {
         limit: PAGE_SIZE,
+        conversationId: filter.conversationId,
         ...(pageParam ? { before: pageParam } : {}),
         ...(filter.toolName ? { toolName: filter.toolName } : {}),
         ...(filter.outcome ? { outcome: filter.outcome } : {}),
       };
-      const { data } = await auditGet({
+      const { data } = await monitoringToolsGet({
         path: { assistant_id: assistantId },
         query,
         throwOnError: true,
@@ -40,6 +42,8 @@ export function toolActivityQueryOptions(
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     // An assistant that predates this page refuses the request every time.
     retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.pages.length === 1 ? 30_000 : false,
   });
 }
 

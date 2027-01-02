@@ -24,6 +24,7 @@ import { useSubagentStore } from "@/domains/chat/subagent-store";
 import { useInView } from "@/hooks/use-in-view";
 import { isActiveStatus } from "@/utils/subagent-status";
 
+import { useConversationStore } from "@/stores/conversation-store";
 import type { ConversationActivity } from "@/domains/chat/hooks/use-conversation-activity";
 
 export interface SubagentSpawnGroupProps {
@@ -37,6 +38,7 @@ export function SubagentSpawnGroup({
   onSubagentClick,
   onStopSubagent,
 }: SubagentSpawnGroupProps) {
+  const conversationId = useConversationStore.use.activeConversationId();
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref);
   const acquire = useInlineAgentsVisibilityStore.use.acquire();
@@ -87,6 +89,7 @@ export function SubagentSpawnGroup({
     <div ref={ref} className="flex w-full">
       <AgentsControl
         activity={activity}
+        conversationId={conversationId}
         data-testid="subagent-spawn-group-trigger"
         onOpenRow={(_kind, id) => onSubagentClick?.(id)}
         onStopRow={
