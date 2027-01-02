@@ -3,11 +3,11 @@ import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetDbForTesting } from "../../__tests__/db-test-helpers.js";
 import { getSqlite } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { BadRequestError } from "./errors.js";
 import {
   activityToolsResponseSchema,
   ROUTES,
 } from "./activity-tools-routes.js";
+import { BadRequestError } from "./errors.js";
 
 const NOW = 1_800_000_000_000;
 
