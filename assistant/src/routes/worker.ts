@@ -25,7 +25,6 @@ import type { IpcEnvelope } from "@mycadet/ipc-server-utils";
 import { IpcFrameReader, writeMessage } from "@mycadet/ipc-server-utils";
 
 import { runInPluginContext } from "../plugins/plugin-execution-context.js";
-import { disableStreamSeqStamping } from "../runtime/assistant-stream-state.js";
 import {
   evictRouteSourceTree,
   importRouteModule,
@@ -233,10 +232,6 @@ function shutdown(reason: string): void {
 }
 
 function start(): void {
-  // Only the daemon stamps SSE seqs and writes the shared reservation file; a
-  // worker that stamped would issue overlapping seqs and race the daemon.
-  disableStreamSeqStamping();
-
   ensureProcDir(ROUTE_HOST_PROC_NAME);
 
   // Clear a stale socket from a crashed predecessor (double-spawn is already

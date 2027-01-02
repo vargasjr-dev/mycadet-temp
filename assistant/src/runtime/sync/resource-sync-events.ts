@@ -8,7 +8,7 @@ import {
 import { resolveConversationTitle } from "../../i18n/index.js";
 import { getAvatarImagePath } from "../../util/layout.js";
 import { broadcastMessage } from "../assistant-event-hub.js";
-import { isStreamSeqStampingDisabled } from "../assistant-stream-state.js";
+import { isMainDaemonProcess } from "../process-role.js";
 import { publishSyncInvalidation } from "./sync-publisher.js";
 import { notifyDaemonConversationPersisted } from "./worker-daemon-notify.js";
 
@@ -182,13 +182,9 @@ export function publishConversationMessagesChanged(
   conversationId: string,
   originClientId?: string,
 ): void {
-  // In a sidecar worker (seq stamping disabled) the local hub has no SSE
-  // subscribers and the seq counter is inert, so a local publish reaches no
-  // client and records no honest anchor. Hand off to the daemon — the seq
-  // authority clients subscribe to — which records the anchor at its own seq
-  // and republishes the invalidation. A background worker turn has no
-  // originating client, so no `originClientId` is forwarded.
-  if (isStreamSeqStampingDisabled()) {
+  // Only the main Assistant can record a snapshot sequence for the saved
+  // messages before notifying subscribers.
+  if (!isMainDaemonProcess()) {
     void notifyDaemonConversationPersisted(conversationId);
     return;
   }

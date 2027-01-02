@@ -18,7 +18,6 @@ import {
   shutdownEmbeddingBackends,
   terminateEmbeddingWorkersNow,
 } from "../../../persistence/embeddings/embedding-backend.js";
-import { disableStreamSeqStamping } from "../../../runtime/assistant-stream-state.js";
 import { getMemoryWorkerPidPath } from "../../../util/layout.js";
 import {
   cleanupWorkerPidFile,
@@ -32,8 +31,6 @@ import { getLogger } from "./logging.js";
 const log = getLogger("memory-worker-process");
 
 async function main(): Promise<void> {
-  // Only the daemon stamps SSE seqs and writes the shared reservation file.
-  disableStreamSeqStamping();
   const config = getConfig();
   const pidPath = getMemoryWorkerPidPath();
 

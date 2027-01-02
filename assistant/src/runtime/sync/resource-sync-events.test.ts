@@ -33,10 +33,7 @@ import {
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { assistantEventHub, broadcastMessage } from "../assistant-event-hub.js";
-import {
-  _resetStreamStateForTesting,
-  disableStreamSeqStamping,
-} from "../assistant-stream-state.js";
+import { _resetStreamStateForTesting } from "../assistant-stream-state.js";
 import * as processRole from "../process-role.js";
 import { ROUTES as AVATAR_ROUTES } from "../routes/avatar-routes.js";
 import { ROUTES as CONVERSATION_LIST_ROUTES } from "../routes/conversation-list-routes.js";
@@ -54,6 +51,7 @@ import {
   publishDocumentsChanged,
   publishIdentityChanged,
 } from "./resource-sync-events.js";
+import { NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD } from "./worker-daemon-notify.js";
 
 describe("avatar and identity sync events", () => {
   test("notify_avatar_updated emits legacy avatar event and sync tag", async () => {
@@ -642,8 +640,24 @@ describe("daemon and sidecar publishing", () => {
     });
   });
 
-  describe("worker updates through the shared event transport", () => {
+  describe("publishing outside the main Assistant", () => {
     const ipc = useCliRequests();
+
+    test("hands persisted messages to the main process for snapshot sequencing", async () => {
+      spyOn(processRole, "isMainDaemonProcess").mockReturnValue(false);
+      ipc.on(NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD, { ok: true });
+      const events = await captureLocalPublishes(() =>
+        publishConversationMessagesChanged("conv-1"),
+      );
+      expect(events).toEqual([]);
+      await waitFor(() => ipc.calls().length > 0);
+      expect(ipc.calls()).toEqual([
+        {
+          method: NOTIFY_CONVERSATION_PERSISTED_IPC_METHOD,
+          params: { body: { conversationId: "conv-1" } },
+        },
+      ]);
+    });
 
     test.each([
       {
@@ -683,7 +697,6 @@ describe("daemon and sidecar publishing", () => {
       const role = spyOn(processRole, "isMainDaemonProcess").mockReturnValue(
         false,
       );
-      disableStreamSeqStamping();
       ipc.on(EVENTS_PUBLISH_IPC_METHOD, { ok: true });
 
       expect(await captureLocalPublishes(publish)).toEqual([]);
