@@ -2272,7 +2272,7 @@ describe("startVoiceTurn camera-frame attachments", () => {
     });
   });
 
-  describe("desktop skill preactivation", () => {
+  describe("desktop proxy attachment", () => {
     afterEach(() => clearHubClients(assistantEventHub));
 
     async function preactivatedFor(turn: Record<string, unknown>): Promise<{
@@ -2319,7 +2319,7 @@ describe("startVoiceTurn camera-frame attachments", () => {
       };
     }
 
-    test("a shared-screen turn receives the annotation instructions and schemas before inference", async () => {
+    test("a shared-screen turn receives the pointing command before inference", async () => {
       registerHubClient({
         hub: assistantEventHub,
         clientId: "annotation-client",
@@ -2333,17 +2333,17 @@ describe("startVoiceTurn camera-frame attachments", () => {
         screenSharing: true,
         actorPrincipalId: "user-123",
       });
-      expect(result.skillIdsDuringLoop).toContain("computer-use");
+      expect(result.skillIdsDuringLoop).not.toContain("computer-use");
       expect(result.promptDuringLoop).toContain(
         "The pointing contract is preloaded for this turn",
       );
       expect(result.promptDuringLoop).toContain(
         "measured from the frame you were last shown",
       );
-      expect(result.promptDuringLoop).toContain("computer_use_point_at");
-      expect(result.promptDuringLoop).toContain("computer_use_clear_marks");
+      expect(result.promptDuringLoop).toContain("point-at");
+      expect(result.promptDuringLoop).toContain("clear-marks");
       expect(result.promptDuringLoop).toContain('"target"');
-      expect(result.promptDuringLoop).toContain("skill_execute");
+      expect(result.promptDuringLoop).toContain("assistant clients exec");
     });
 
     test("a shared-screen turn is offered the surface's controls beside the instructions", async () => {
@@ -2432,17 +2432,17 @@ describe("startVoiceTurn camera-frame attachments", () => {
       },
     );
 
-    test("an escalated leg of a macOS desktop session starts with computer use active", async () => {
+    test("an escalated leg of a macOS desktop session attaches the desktop proxy", async () => {
       const result = await preactivatedFor({
         routingLeg: "escalated",
         macosDesktopSession: true,
       });
 
-      expect(result.skillIdsDuringLoop).toContain("computer-use");
+      expect(result.skillIdsDuringLoop).not.toContain("computer-use");
       expect(result.proxyInterfaces).toEqual(["macos"]);
     });
 
-    test("a session from any other client leaves the desktop skills to be loaded", async () => {
+    test("a session from any other client leaves desktop proxies detached", async () => {
       const result = await preactivatedFor({ routingLeg: "escalated" });
 
       expect(result.skillIds).toEqual([]);

@@ -132,13 +132,13 @@ describe("referenceMediaBlocksForPersist", () => {
     expect(getAttachmentsForMessage(msg.id)).toHaveLength(0);
   });
 
-  test("retries unresolved materialization and applies the computer-use filename", async () => {
+  test("retries unresolved materialization with a generic filename", async () => {
     const conv = createConversation();
     const msg = await addMessage(conv.id, "user", "tool results");
     const blocks: ContentBlock[] = [
       {
         type: "tool_result",
-        tool_use_id: "computer-use-call",
+        tool_use_id: "image-call",
         content: "clicked",
         contentBlocks: [
           {
@@ -152,14 +152,12 @@ describe("referenceMediaBlocksForPersist", () => {
         ],
       },
     ];
-    const toolNames = new Map([["computer-use-call", "computer_use_click"]]);
 
     const unresolved = await referenceMediaBlocksForPersist(
       conv.id,
       conv.createdAt,
       "missing-message",
       blocks,
-      toolNames,
     );
     expect(unresolved).toEqual(blocks);
 
@@ -168,7 +166,6 @@ describe("referenceMediaBlocksForPersist", () => {
       conv.createdAt,
       msg.id,
       unresolved,
-      toolNames,
     );
     const first = recovered[0];
     assert(first?.type === "tool_result");
@@ -178,7 +175,7 @@ describe("referenceMediaBlocksForPersist", () => {
     }
     expect(nested.source.type).toBe("workspace_ref");
     expect(getAttachmentsForMessage(msg.id)).toEqual([
-      expect.objectContaining({ originalFilename: "computer-use-click.png" }),
+      expect.objectContaining({ originalFilename: "image.png" }),
     ]);
   });
 });

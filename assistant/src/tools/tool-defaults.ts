@@ -28,7 +28,7 @@ import type { Tool, ToolDefinition, ToolExecutionResult } from "./types.js";
  * - `executionTarget` defaults to `sandbox` — author-supplied tool code
  *   runs in the assistant container by default; opt in to `host` when
  *   the tool proxies work to the connected client. The name-prefix
- *   heuristic (`host_*` / `computer_use_*` resolves to host) is applied
+ *   heuristic (`host_*` resolves to host) is applied
  *   by `resolveExecutionTarget` in `finalizeTool`, so a tool named
  *   `host_my_thing` defaults to host even without an explicit field.
  * - `category` defaults to empty — Slack channel `allowedToolCategories`

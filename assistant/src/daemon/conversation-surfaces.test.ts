@@ -44,6 +44,8 @@ import {
   TableRow,
   TableSurfaceData,
 } from "../api/surfaces.js";
+import { dispatchDesktopAction } from "../clients/desktop.js";
+import { POINT_AT_PROXY_TOOL } from "../clients/target.js";
 import {
   addMessage,
   ensureConversationExists,
@@ -55,7 +57,6 @@ import { contentBlockArraySchema } from "../providers/content-block-schema.js";
 import type { ContentBlock } from "../providers/types.js";
 import { assistantEventHub } from "../runtime/assistant-event-hub.js";
 import { InteractiveUiResult } from "../runtime/interactive-ui-types.js";
-import { POINT_AT_PROXY_TOOL } from "../tools/computer-use/skill-proxy-bridge.js";
 import { getObjectProperty } from "../util/object.js";
 import type { Conversation } from "./conversation.js";
 import type {
@@ -2406,7 +2407,7 @@ describe("Point-at step budget", () => {
     test("is not spent by pointing at the screen", async () => {
       const { proxy, recordAction, request } = proxyDouble();
 
-      await surfaceProxyResolver(context(proxy), POINT_AT_PROXY_TOOL, {
+      await dispatchDesktopAction(context(proxy), POINT_AT_PROXY_TOOL, {
         marks: [{ x: 0.1, y: 0.1, width: 0.1, height: 0.1 }],
       });
 
@@ -2417,7 +2418,7 @@ describe("Point-at step budget", () => {
     test("is not spent by taking the marks down", async () => {
       const { proxy, recordAction } = proxyDouble();
 
-      await surfaceProxyResolver(context(proxy), POINT_AT_PROXY_TOOL, {
+      await dispatchDesktopAction(context(proxy), POINT_AT_PROXY_TOOL, {
         marks: [],
       });
 
@@ -2477,7 +2478,7 @@ describe("Point-at step budget", () => {
     test("is spent by an action that drives the machine", async () => {
       const { proxy, recordAction } = proxyDouble();
 
-      await surfaceProxyResolver(context(proxy), "computer_use_click", {
+      await dispatchDesktopAction(context(proxy), "computer_use_click", {
         element_id: 3,
       });
 
@@ -2555,7 +2556,7 @@ describe("Point-at capability routing", () => {
         actorPrincipalId: ACTOR,
       });
 
-      const result = await surfaceProxyResolver(
+      const result = await dispatchDesktopAction(
         context(proxy),
         POINT_AT_PROXY_TOOL,
         MARKS,
@@ -2579,7 +2580,7 @@ describe("Point-at capability routing", () => {
         actorPrincipalId: ACTOR,
       });
 
-      const result = await surfaceProxyResolver(
+      const result = await dispatchDesktopAction(
         context(proxy),
         POINT_AT_PROXY_TOOL,
         { ...MARKS, target_client_id: "win" },
@@ -2607,7 +2608,7 @@ describe("Point-at capability routing", () => {
         actorPrincipalId: ACTOR,
       });
 
-      const result = await surfaceProxyResolver(
+      const result = await dispatchDesktopAction(
         context(proxy),
         POINT_AT_PROXY_TOOL,
         MARKS,
@@ -2629,7 +2630,7 @@ describe("Point-at capability routing", () => {
         actorPrincipalId: ACTOR,
       });
 
-      const result = await surfaceProxyResolver(
+      const result = await dispatchDesktopAction(
         context(proxy),
         "computer_use_click",
         { x: 10, y: 10 },
@@ -6362,7 +6363,7 @@ describe("Computer use proxy", () => {
   /**
    * End-to-end tests for the unified CU proxy flow.
    *
-   * Tests the surfaceProxyResolver's CU tool routing — the integration
+   * Tests the dispatchDesktopAction's CU tool routing — the integration
    * point between the agent loop and the HostCuProxy.
    */
 
@@ -6469,7 +6470,7 @@ describe("Computer use proxy", () => {
   // Tests
   // ---------------------------------------------------------------------------
 
-  describe("surfaceProxyResolver — CU tool routing", () => {
+  describe("dispatchDesktopAction — CU tool routing", () => {
     let proxy: InstanceType<typeof HostCuProxy>;
 
     function setupProxy(maxSteps?: number): Conversation {
@@ -6522,7 +6523,7 @@ describe("Computer use proxy", () => {
           },
         );
 
-        const resultPromise = surfaceProxyResolver(ctx, "computer_use_click", {
+        const resultPromise = dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 42,
           reasoning: "click the button",
         });
@@ -6551,7 +6552,7 @@ describe("Computer use proxy", () => {
           },
         ];
         const ctx = buildMockContext(/* no proxy, no attach hook */);
-        const result = await surfaceProxyResolver(
+        const result = await dispatchDesktopAction(
           ctx,
           "computer_use_screenshot",
           {},
@@ -6565,7 +6566,7 @@ describe("Computer use proxy", () => {
       test("reports no connected client when the hub has none", async () => {
         mockCuClients = [];
         const ctx = buildMockContext(/* no proxy */);
-        const result = await surfaceProxyResolver(
+        const result = await dispatchDesktopAction(
           ctx,
           "computer_use_screenshot",
           {},
@@ -6583,7 +6584,7 @@ describe("Computer use proxy", () => {
         mockCuClients = [];
         const proxyObj = new HostCuProxy();
         const ctx = buildMockContext(proxyObj);
-        const result = await surfaceProxyResolver(ctx, "computer_use_click", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
         });
 
@@ -6598,7 +6599,7 @@ describe("Computer use proxy", () => {
       test("returns error for terminal tools when no proxy", async () => {
         const ctx = buildMockContext();
 
-        const doneResult = await surfaceProxyResolver(
+        const doneResult = await dispatchDesktopAction(
           ctx,
           "computer_use_done",
           {
@@ -6607,7 +6608,7 @@ describe("Computer use proxy", () => {
         );
         expect(doneResult.isError).toBe(true);
 
-        const respondResult = await surfaceProxyResolver(
+        const respondResult = await dispatchDesktopAction(
           ctx,
           "computer_use_respond",
           { answer: "42" },
@@ -6629,7 +6630,7 @@ describe("Computer use proxy", () => {
         proxy.recordAction("computer_use_click", { element_id: 2 });
         expect(proxy.stepCount).toBe(2);
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_done", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_done", {
           summary: "Completed the file upload",
         });
 
@@ -6647,10 +6648,14 @@ describe("Computer use proxy", () => {
 
         proxy.recordAction("computer_use_click", { element_id: 1 });
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_respond", {
-          answer: "The price is $42",
-          reasoning: "Found the price on the page",
-        });
+        const result = await dispatchDesktopAction(
+          ctx,
+          "computer_use_respond",
+          {
+            answer: "The price is $42",
+            reasoning: "Found the price on the page",
+          },
+        );
 
         expect(result.isError).toBe(false);
         expect(result.content).toBe("The price is $42");
@@ -6661,7 +6666,11 @@ describe("Computer use proxy", () => {
       test("computer_use_done uses default when no summary provided", async () => {
         const ctx = setupProxy();
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_done", {});
+        const result = await dispatchDesktopAction(
+          ctx,
+          "computer_use_done",
+          {},
+        );
 
         expect(result.isError).toBe(false);
         expect(result.content).toBe("Task complete");
@@ -6671,13 +6680,13 @@ describe("Computer use proxy", () => {
         const ctx = setupProxy();
 
         // No answer but has summary — done tool uses summary
-        const r1 = await surfaceProxyResolver(ctx, "computer_use_done", {
+        const r1 = await dispatchDesktopAction(ctx, "computer_use_done", {
           summary: "All done",
         });
         expect(r1.content).toBe("All done");
 
         // respond with answer field
-        const r2 = await surfaceProxyResolver(ctx, "computer_use_respond", {
+        const r2 = await dispatchDesktopAction(ctx, "computer_use_respond", {
           answer: "The answer is 7",
         });
         expect(r2.content).toBe("The answer is 7");
@@ -6692,7 +6701,7 @@ describe("Computer use proxy", () => {
       test("computer_use_click routes through proxy and returns observation", async () => {
         const ctx = setupProxy();
 
-        const resultPromise = surfaceProxyResolver(ctx, "computer_use_click", {
+        const resultPromise = dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 42,
           reasoning: "Click the submit button",
         });
@@ -6730,7 +6739,7 @@ describe("Computer use proxy", () => {
       test("computer_use_screenshot routes through proxy", async () => {
         const ctx = setupProxy();
 
-        const resultPromise = surfaceProxyResolver(
+        const resultPromise = dispatchDesktopAction(
           ctx,
           "computer_use_screenshot",
           { reasoning: "Capture current state" },
@@ -6765,7 +6774,7 @@ describe("Computer use proxy", () => {
       test("computer_use_type_text routes through proxy", async () => {
         const ctx = setupProxy();
 
-        const resultPromise = surfaceProxyResolver(
+        const resultPromise = dispatchDesktopAction(
           ctx,
           "computer_use_type_text",
           { text: "Hello world", reasoning: "Type into search box" },
@@ -6798,7 +6807,7 @@ describe("Computer use proxy", () => {
         const ctx = setupProxy();
 
         // Step 1: observe (screenshot)
-        const p1 = surfaceProxyResolver(ctx, "computer_use_screenshot", {
+        const p1 = dispatchDesktopAction(ctx, "computer_use_screenshot", {
           reasoning: "Check what's on screen",
         });
         const sent1 = sentMessages[0];
@@ -6811,7 +6820,7 @@ describe("Computer use proxy", () => {
         expect(proxy.stepCount).toBe(1);
 
         // Step 2: click
-        const p2 = surfaceProxyResolver(ctx, "computer_use_click", {
+        const p2 = dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "Click login button",
         });
@@ -6828,7 +6837,7 @@ describe("Computer use proxy", () => {
         expect(proxy.stepCount).toBe(2);
 
         // Step 3: done
-        const r3 = await surfaceProxyResolver(ctx, "computer_use_done", {
+        const r3 = await dispatchDesktopAction(ctx, "computer_use_done", {
           summary: "Logged in successfully",
         });
         expect(r3.isError).toBe(false);
@@ -6868,7 +6877,7 @@ describe("Computer use proxy", () => {
           },
         ];
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_click", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "click",
         });
@@ -6895,7 +6904,7 @@ describe("Computer use proxy", () => {
           },
         ];
 
-        const resultPromise = surfaceProxyResolver(ctx, "computer_use_click", {
+        const resultPromise = dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "click",
           target_client_id: "client-a",
@@ -6918,7 +6927,7 @@ describe("Computer use proxy", () => {
         const ctx = setupProxy();
         // mockCuClients already has 1 entry from setupProxy
 
-        const resultPromise = surfaceProxyResolver(ctx, "computer_use_click", {
+        const resultPromise = dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 2,
           reasoning: "safe click",
         });
@@ -6942,7 +6951,7 @@ describe("Computer use proxy", () => {
         ];
 
         // Terminal tools short-circuit before the ambiguity check
-        const result = await surfaceProxyResolver(ctx, "computer_use_done", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_done", {
           summary: "all done",
         });
 
@@ -6965,7 +6974,7 @@ describe("Computer use proxy", () => {
         ];
         const stepCountBefore = proxy.stepCount;
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_click", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "click",
           target_client_id: "nonexistent-client",
@@ -6990,7 +6999,7 @@ describe("Computer use proxy", () => {
         ];
         const stepCountBefore = proxy.stepCount;
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_click", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "click",
           target_client_id: "no-cu-client",
@@ -7022,7 +7031,7 @@ describe("Computer use proxy", () => {
           },
         ];
 
-        const resultPromise = surfaceProxyResolver(ctx, "computer_use_click", {
+        const resultPromise = dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 5,
           reasoning: "click",
           target_client_id: "cu-client",
@@ -7067,7 +7076,7 @@ describe("Computer use proxy", () => {
         proxy = new HostCuProxy();
         const ctx = buildMockContext(proxy, DEFAULT_PRINCIPAL);
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_click", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "click",
           target_client_id: "cu-client",
@@ -7094,7 +7103,7 @@ describe("Computer use proxy", () => {
         proxy = new HostCuProxy();
         const ctx = buildMockContext(proxy, null);
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_click", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "click",
           target_client_id: "cu-client",
@@ -7122,7 +7131,7 @@ describe("Computer use proxy", () => {
           "trusted-contact-user",
         );
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_click", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "click",
         });
@@ -7156,7 +7165,7 @@ describe("Computer use proxy", () => {
         proxy = new HostCuProxy();
         const ctx = buildMockContext(proxy, DEFAULT_PRINCIPAL);
 
-        const resultPromise = surfaceProxyResolver(ctx, "computer_use_click", {
+        const resultPromise = dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "click",
           // Intentionally no target_client_id — exercises auto-resolve.
@@ -7188,7 +7197,7 @@ describe("Computer use proxy", () => {
         proxy = new HostCuProxy();
         const ctx = buildMockContext(proxy, DEFAULT_PRINCIPAL);
 
-        const result = await surfaceProxyResolver(ctx, "computer_use_click", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "click",
         });
@@ -7211,15 +7220,17 @@ describe("Computer use proxy", () => {
         proxy.recordAction("computer_use_click", { element_id: 3 });
         expect(proxy.stepCount).toBe(3);
 
-        // The surfaceProxyResolver calls proxy.request, which checks step limit
-        const result = await surfaceProxyResolver(ctx, "computer_use_click", {
+        // The dispatchDesktopAction calls proxy.request, which checks step limit
+        const result = await dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 4,
           reasoning: "click",
         });
 
         expect(result.isError).toBe(true);
         expect(result.content).toContain("Step limit");
-        expect(result.content).toContain("computer_use_done");
+        expect(result.content).toContain(
+          "assistant clients exec <client> done",
+        );
       });
 
       test("terminal tools still work after step limit exceeded", async () => {
@@ -7230,7 +7241,7 @@ describe("Computer use proxy", () => {
         proxy.recordAction("computer_use_click", { element_id: 3 });
 
         // computer_use_done should still work (terminal, resolves immediately)
-        const result = await surfaceProxyResolver(ctx, "computer_use_done", {
+        const result = await dispatchDesktopAction(ctx, "computer_use_done", {
           summary: "Stopped because step limit",
         });
 
@@ -7248,7 +7259,7 @@ describe("Computer use proxy", () => {
       test("returns error result when client reports execution error", async () => {
         const ctx = setupProxy();
 
-        const resultPromise = surfaceProxyResolver(ctx, "computer_use_click", {
+        const resultPromise = dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 999,
           reasoning: "click missing element",
         });
@@ -7274,7 +7285,7 @@ describe("Computer use proxy", () => {
       test("reasoning from input is passed to proxy request", async () => {
         const ctx = setupProxy();
 
-        const resultPromise = surfaceProxyResolver(ctx, "computer_use_key", {
+        const resultPromise = dispatchDesktopAction(ctx, "computer_use_key", {
           key: "Enter",
           reasoning: "Submit the form",
         });
@@ -7292,7 +7303,7 @@ describe("Computer use proxy", () => {
       test("reasoning is recorded in action history", async () => {
         const ctx = setupProxy();
 
-        surfaceProxyResolver(ctx, "computer_use_scroll", {
+        dispatchDesktopAction(ctx, "computer_use_scroll", {
           direction: "down",
           amount: 3,
           reasoning: "Scroll to see more",
@@ -7329,6 +7340,9 @@ describe("Computer use proxy", () => {
       test("unknown tool returns error", async () => {
         const ctx = setupProxy();
 
+        expect(
+          (await surfaceProxyResolver(ctx, "computer_use_click", {})).isError,
+        ).toBe(true);
         const result = await surfaceProxyResolver(ctx, "not_a_real_tool", {});
 
         expect(result.isError).toBe(true);
@@ -7345,7 +7359,7 @@ describe("Computer use proxy", () => {
         const ctx = setupProxy();
 
         // Action 1
-        const p1 = surfaceProxyResolver(ctx, "computer_use_click", {
+        const p1 = dispatchDesktopAction(ctx, "computer_use_click", {
           element_id: 1,
           reasoning: "first",
         });
@@ -7357,7 +7371,7 @@ describe("Computer use proxy", () => {
         expect(proxy.stepCount).toBe(1);
 
         // Action 2
-        const p2 = surfaceProxyResolver(ctx, "computer_use_type_text", {
+        const p2 = dispatchDesktopAction(ctx, "computer_use_type_text", {
           text: "hello",
           reasoning: "second",
         });
@@ -7369,7 +7383,7 @@ describe("Computer use proxy", () => {
         expect(proxy.stepCount).toBe(2);
 
         // Action 3
-        const p3 = surfaceProxyResolver(ctx, "computer_use_scroll", {
+        const p3 = dispatchDesktopAction(ctx, "computer_use_scroll", {
           direction: "down",
           amount: 1,
           reasoning: "third",

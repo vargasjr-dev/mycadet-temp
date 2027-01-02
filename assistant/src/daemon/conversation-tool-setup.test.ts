@@ -171,50 +171,6 @@ describe("isToolActiveForContext - client OS eligibility", () => {
     }
   });
 
-  test("uses same-user target desktops for cross-client tool eligibility", () => {
-    const skillId = "cross-client-os-test-skill";
-    registerSkillTools(skillId, [
-      finalizeTool({
-        name: "computer_use_platform_test",
-        supportedClientOs: ["macos"],
-      }),
-    ]);
-    const ctx = makeCtx({
-      clientOs: "web",
-      currentTurnClientOs: "web",
-      transportInterface: "web",
-      getTurnActorPrincipalId: () => "actor-1",
-    });
-
-    try {
-      mockClientsByCapability.set("host_cu", [
-        {
-          clientId: "mac-client",
-          capabilities: ["host_cu"],
-          interfaceId: "macos",
-          actorPrincipalId: "actor-1",
-        },
-      ]);
-      expect(isToolActiveForContext("computer_use_platform_test", ctx)).toBe(
-        true,
-      );
-
-      mockClientsByCapability.set("host_cu", [
-        {
-          clientId: "windows-client",
-          capabilities: ["host_cu"],
-          interfaceId: "windows",
-          actorPrincipalId: "actor-1",
-        },
-      ]);
-      expect(isToolActiveForContext("computer_use_platform_test", ctx)).toBe(
-        false,
-      );
-    } finally {
-      unregisterSkillTools(skillId);
-    }
-  });
-
   test("falls back to linux client OS from the linux transport interface", () => {
     const skillId = "linux-transport-client-os-test-skill";
     registerSkillTools(skillId, [

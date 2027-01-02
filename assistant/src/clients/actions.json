@@ -1,0 +1,365 @@
+{
+  "observe": {
+    "wireName": "computer_use_observe",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "capture_window_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "include_screenshot": {
+          "type": "boolean"
+        },
+        "full_tree": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "platforms": []
+  },
+  "click": {
+    "wireName": "computer_use_click",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "click_type": {
+          "type": "string",
+          "enum": ["single", "double", "right"]
+        },
+        "element_id": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "reasoning": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        }
+      },
+      "required": ["reasoning"]
+    },
+    "platforms": []
+  },
+  "type": {
+    "wireName": "computer_use_type_text",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "reasoning": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        }
+      },
+      "required": ["text", "reasoning"]
+    },
+    "platforms": []
+  },
+  "key": {
+    "wireName": "computer_use_key",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "reasoning": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        }
+      },
+      "required": ["key", "reasoning"]
+    },
+    "platforms": []
+  },
+  "scroll": {
+    "wireName": "computer_use_scroll",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "element_id": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["up", "down", "left", "right"]
+        },
+        "amount": {
+          "type": "integer"
+        },
+        "reasoning": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        }
+      },
+      "required": ["direction", "amount", "reasoning"]
+    },
+    "platforms": []
+  },
+  "drag": {
+    "wireName": "computer_use_drag",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "element_id": {
+          "type": "integer"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "to_element_id": {
+          "type": "integer"
+        },
+        "to_x": {
+          "type": "integer"
+        },
+        "to_y": {
+          "type": "integer"
+        },
+        "reasoning": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        }
+      },
+      "required": ["reasoning"]
+    },
+    "platforms": ["macos", "windows"]
+  },
+  "wait": {
+    "wireName": "computer_use_wait",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "duration_ms": {
+          "type": "integer"
+        },
+        "reasoning": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        }
+      },
+      "required": ["duration_ms", "reasoning"]
+    },
+    "platforms": []
+  },
+  "open-app": {
+    "wireName": "computer_use_open_app",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "app_name": {
+          "type": "string"
+        },
+        "reasoning": {
+          "type": "string"
+        }
+      },
+      "required": ["app_name", "reasoning"]
+    },
+    "platforms": ["macos", "windows"]
+  },
+  "run-applescript": {
+    "wireName": "computer_use_run_applescript",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "script": {
+          "type": "string"
+        },
+        "reasoning": {
+          "type": "string"
+        }
+      },
+      "required": ["script", "reasoning"]
+    },
+    "platforms": ["macos"]
+  },
+  "sequence": {
+    "wireName": "computer_use_sequence",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "key",
+                  "type_text",
+                  "type",
+                  "click",
+                  "double_click",
+                  "right_click",
+                  "scroll",
+                  "wait",
+                  "open_app"
+                ]
+              },
+              "key": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "element_id": {
+                "type": "integer"
+              },
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              },
+              "direction": {
+                "type": "string",
+                "enum": ["up", "down", "left", "right"]
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "duration_ms": {
+                "type": "integer"
+              },
+              "app_name": {
+                "type": "string"
+              },
+              "reasoning": {
+                "type": "string"
+              }
+            },
+            "required": ["action"]
+          }
+        },
+        "reasoning": {
+          "type": "string"
+        },
+        "observation_id": {
+          "type": "string"
+        }
+      },
+      "required": ["actions"]
+    },
+    "platforms": ["macos"]
+  },
+  "done": {
+    "wireName": "computer_use_done",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": ["summary"]
+    },
+    "platforms": []
+  },
+  "respond": {
+    "wireName": "computer_use_respond",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "answer": {
+          "type": "string"
+        },
+        "reasoning": {
+          "type": "string"
+        }
+      },
+      "required": ["answer", "reasoning"]
+    },
+    "platforms": []
+  },
+  "point-at": {
+    "wireName": "computer_use_point_at",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "marks": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "oneOf": [
+              {
+                "required": ["target"]
+              },
+              {
+                "required": ["x", "y", "width", "height"]
+              }
+            ],
+            "properties": {
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              },
+              "caption": {
+                "type": "string",
+                "maxLength": 80
+              }
+            }
+          }
+        }
+      },
+      "required": ["marks"]
+    },
+    "platforms": []
+  },
+  "clear-marks": {
+    "wireName": "computer_use_clear_marks",
+    "schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "platforms": []
+  }
+}

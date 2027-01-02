@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -16,7 +16,6 @@ import { resetGatewayAclStore } from "../../__tests__/helpers/gateway-acl-store.
 import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
-import { getBundledSkillsDir } from "../../config/skills.js";
 import { warmGuardianBindings } from "../../contacts/guardian-delivery-reader.js";
 import {
   clearConversations,
@@ -24,16 +23,13 @@ import {
 } from "../../daemon/conversation-registry.js";
 import { getSqlite } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { parseToolManifestFile } from "../../skills/tool-manifest.js";
 import {
   __resetRegistryForTesting,
   registerMcpTools,
   registerPluginTools,
   registerSkillTools,
   registerTool,
-  unregisterSkillTools,
 } from "../../tools/registry.js";
-import { createSkillToolsFromManifest } from "../../tools/skills/skill-tool-factory.js";
 import { RiskLevel } from "../../tools/tool-types.js";
 import type {
   Tool,
@@ -56,50 +52,9 @@ import type { RouteHandlerArgs } from "./types.js";
 
 useGuardianDeliveryRequests(() => deriveGuardianDeliveries());
 
-import * as permissions from "../../permissions/checker.js";
-
 await initializeDb();
 
 const testWorkspaceDir = process.env.CADET_WORKSPACE_DIR!;
-
-test("permission simulation resolves the bundled computer-use target from input", async () => {
-  const classify = spyOn(permissions, "classifyRisk").mockResolvedValue({
-    level: RiskLevel.Low,
-    reason: "Test classification",
-    matchType: "registry",
-    scopeOptions: [],
-  });
-  const check = spyOn(permissions, "check").mockResolvedValue({
-    decision: "allow",
-    reason: "Test decision",
-  });
-  const skillDir = join(getBundledSkillsDir(), "computer-use");
-  const manifest = parseToolManifestFile(join(skillDir, "TOOLS.json"));
-  const skillId = "simulation-computer-use";
-  registerSkillTools(
-    skillId,
-    createSkillToolsFromManifest(manifest.tools, skillDir, "", true),
-  );
-  try {
-    for (const target of ["assistant-desktop", "connected-computer"]) {
-      const result = await getHandler(
-        "tools/simulate-permission",
-        "POST",
-      )(makeArgs({}, { toolName: "computer_use_observe", input: { target } }));
-      expect(result).toMatchObject({
-        success: true,
-        executionTarget: target === "assistant-desktop" ? "sandbox" : "host",
-      });
-      expect(check.mock.calls.at(-1)?.[3]?.executionTarget).toBe(
-        target === "assistant-desktop" ? "sandbox" : "host",
-      );
-    }
-  } finally {
-    unregisterSkillTools(skillId);
-    classify.mockRestore();
-    check.mockRestore();
-  }
-});
 
 function resetContactTables(): void {
   const sqlite = getSqlite();

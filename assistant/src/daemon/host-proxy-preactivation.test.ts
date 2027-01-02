@@ -1,31 +1,12 @@
-import assert from "node:assert/strict";
-/**
- * Tests for `evaluateHostProxyAttachment`, `preactivateHostProxySkills`, and
- * `shouldAttachHostProxyForCapability` in `host-proxy-preactivation.ts`.
- *
- * Covers:
- *  - Source interface natively supports capability → preactivate (regression)
- *  - Source interface doesn't support but capable client connected → preactivate
- *  - Source interface doesn't support and no capable client → don't preactivate
- *  - chrome-extension source + capable client connected → don't preactivate (security boundary)
- *  - `evaluateHostProxyAttachment` returns the correct `reason` for each branch
- *  - `preactivateHostProxySkills` emits one structured log line per call with
- *    conversationId, sourceInterface, per-capability decisions, and final
- *    preactivatedSkillIds (used by ATL-609-class silent-gate diagnosis)
- */
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
   captureBroadcasts,
   useHubClients,
 } from "../__tests__/helpers/capture-broadcasts.js";
-import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { HostProxyCapability } from "../types/host-capabilities.js";
-import { isObjectRecord } from "../util/object.js";
-import type { HostProxyPreactivationTarget } from "./host-proxy-preactivation.js";
 import {
   evaluateHostProxyAttachment,
-  preactivateHostProxySkills,
   shouldAttachHostProxyForCapability,
 } from "./host-proxy-preactivation.js";
 
@@ -49,41 +30,6 @@ useHubClients({
     mockClientsByCapability.get(cap) ?? [],
 });
 
-interface LoggedCall {
-  fields: Record<string, unknown>;
-  message: string;
-}
-const loggedInfoCalls: LoggedCall[] = [];
-function captureInfo(fields: unknown, message: unknown) {
-  if (isObjectRecord(fields) && typeof message === "string") {
-    loggedInfoCalls.push({ fields, message });
-  }
-}
-
-captureLogs((level, args) => {
-  if (level !== "info") {
-    return;
-  }
-  captureInfo(args[0], args[1]);
-});
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function makeTarget(
-  conversationId = "conv-test",
-): HostProxyPreactivationTarget & { preactivatedSkillIds: string[] } {
-  const preactivatedSkillIds: string[] = [];
-  return {
-    conversationId,
-    preactivatedSkillIds,
-    addPreactivatedSkillId(id: string) {
-      preactivatedSkillIds.push(id);
-    },
-  };
-}
-
 function setCapableClient(
   capability: HostProxyCapability,
   connected: boolean,
@@ -104,7 +50,6 @@ function setCapableClient(
 
 beforeEach(() => {
   mockClientsByCapability = new Map();
-  loggedInfoCalls.length = 0;
 });
 
 // ---------------------------------------------------------------------------
@@ -166,71 +111,6 @@ describe("shouldAttachHostProxyForCapability", () => {
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// preactivateHostProxySkills
-// ---------------------------------------------------------------------------
-
-describe("preactivateHostProxySkills", () => {
-  test("preactivates no skills when sourceInterface is undefined", () => {
-    const target = makeTarget();
-    preactivateHostProxySkills(target, undefined);
-    expect(target.preactivatedSkillIds).toEqual([]);
-  });
-
-  test("preactivates computer-use when source is macos (native support)", () => {
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "macos");
-    expect(target.preactivatedSkillIds).toContain("computer-use");
-  });
-
-  test("preactivates skills for web source when capable clients are connected (cross-client)", () => {
-    setCapableClient("host_cu", true);
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "web", "user-1");
-    expect(target.preactivatedSkillIds).toContain("computer-use");
-  });
-
-  test("preactivates only the skill whose capable client is connected", () => {
-    setCapableClient("host_cu", true);
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "web", "user-1");
-    expect(target.preactivatedSkillIds).toContain("computer-use");
-  });
-
-  test("preactivates nothing for web source when no capable clients are connected", () => {
-    setCapableClient("host_cu", false);
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "web", "user-1");
-    expect(target.preactivatedSkillIds).toEqual([]);
-  });
-
-  test("preactivates nothing for ios source when no capable clients are connected", () => {
-    setCapableClient("host_cu", false);
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "ios", "user-1");
-    expect(target.preactivatedSkillIds).toEqual([]);
-  });
-
-  test("does not preactivate for web source when only different-actor clients are connected", () => {
-    setCapableClient("host_cu", true, "user-other");
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "web", "user-1");
-    expect(target.preactivatedSkillIds).toEqual([]);
-  });
-
-  test("does not preactivate for chrome-extension source even when capable clients are connected", () => {
-    setCapableClient("host_cu", true);
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "chrome-extension");
-    expect(target.preactivatedSkillIds).toEqual([]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// evaluateHostProxyAttachment — reason coverage
-// ---------------------------------------------------------------------------
-
 describe("evaluateHostProxyAttachment", () => {
   test("returns denied_no_interface when sourceInterface is undefined", () => {
     expect(evaluateHostProxyAttachment("host_cu", undefined)).toEqual({
@@ -270,140 +150,5 @@ describe("evaluateHostProxyAttachment", () => {
       reason: "denied_no_clients",
       clientCount: 0,
     });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// preactivateHostProxySkills — structured logging
-// ---------------------------------------------------------------------------
-
-describe("preactivateHostProxySkills logging", () => {
-  test("emits exactly one info log per call", () => {
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "macos");
-    expect(loggedInfoCalls).toHaveLength(1);
-    expect(loggedInfoCalls[0].message).toBe(
-      "host-proxy preactivation decision",
-    );
-  });
-
-  test("log includes conversationId, sourceInterface, per-capability decisions, and preactivatedSkillIds for macos", () => {
-    const target = makeTarget("conv-macos-123");
-    preactivateHostProxySkills(target, "macos");
-
-    expect(loggedInfoCalls).toHaveLength(1);
-    const { fields } = loggedInfoCalls[0];
-    expect(fields.conversationId).toBe("conv-macos-123");
-    expect(fields.sourceInterface).toBe("macos");
-    expect(fields.decisions).toEqual({
-      host_cu: { shouldAttach: true, reason: "native_support" },
-      // Negotiated on the connection rather than implied by the interface, so
-      // with no client advertising it there is nothing to draw on. See the
-      // case below for the same turn once one is connected.
-      host_cu_annotate: {
-        shouldAttach: false,
-        reason: "denied_no_clients",
-        clientCount: 0,
-      },
-    });
-    expect(fields.preactivatedSkillIds).toEqual(["computer-use"]);
-  });
-
-  /**
-   * The interface table says macOS can draw, which is true of a client new
-   * enough to send the header and false of every build before it. Offering
-   * the skill on the table alone gave an older client a tool whose every call
-   * was refused for having nothing to draw on.
-   */
-  test("offers screen annotation once a client advertises it", () => {
-    const target = makeTarget("conv-macos-annotate");
-    setCapableClient("host_cu_annotate", true);
-
-    preactivateHostProxySkills(target, "macos", "user-1");
-
-    const { fields } = loggedInfoCalls[0];
-    expect(fields).toMatchObject({
-      decisions: { host_cu_annotate: { shouldAttach: true } },
-    });
-    // Pointing rides the computer-use skill since the fold; the annotate
-    // capability gates attachment and routing, not a skill of its own.
-    expect(fields.preactivatedSkillIds).toContain("computer-use");
-  });
-
-  test("log captures denied_no_interface for undefined sourceInterface (silent-gate diagnostic)", () => {
-    const target = makeTarget("conv-no-interface");
-    preactivateHostProxySkills(target, undefined);
-
-    expect(loggedInfoCalls).toHaveLength(1);
-    const { fields } = loggedInfoCalls[0];
-    expect(fields.conversationId).toBe("conv-no-interface");
-    expect(fields.sourceInterface).toBeUndefined();
-    expect(fields.decisions).toEqual({
-      host_cu: { shouldAttach: false, reason: "denied_no_interface" },
-      host_cu_annotate: {
-        shouldAttach: false,
-        reason: "denied_no_interface",
-      },
-    });
-    expect(fields.preactivatedSkillIds).toEqual([]);
-  });
-
-  test("log captures cross_client + clientCount when a web source has a connected host_cu client", () => {
-    setCapableClient("host_cu", true);
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "web", "user-1");
-
-    expect(loggedInfoCalls).toHaveLength(1);
-    const decisions = loggedInfoCalls[0].fields.decisions;
-    assert(isObjectRecord(decisions));
-    expect(decisions.host_cu).toEqual({
-      shouldAttach: true,
-      reason: "cross_client",
-      clientCount: 1,
-    });
-    // Computer use and nothing else. The marks are drawn in a window the
-    // client opens for itself, and a client advertising only the transport
-    // has no such window to draw in.
-    expect(loggedInfoCalls[0].fields.preactivatedSkillIds).toEqual([
-      "computer-use",
-    ]);
-  });
-
-  /**
-   * The case the annotation capability exists for: a web turn is routed to a
-   * desktop client, and only a client that says it can draw is offered the
-   * proxy that draws.
-   */
-  test("attaches the annotate proxy for a web source once a client advertises it", () => {
-    setCapableClient("host_cu", true);
-    setCapableClient("host_cu_annotate", true);
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "web", "user-1");
-
-    const decisions = loggedInfoCalls[0].fields.decisions;
-    assert(isObjectRecord(decisions));
-    expect(decisions.host_cu_annotate).toEqual({
-      shouldAttach: true,
-      reason: "cross_client",
-      clientCount: 1,
-    });
-    expect(loggedInfoCalls[0].fields.preactivatedSkillIds).toEqual([
-      "computer-use",
-    ]);
-  });
-
-  test("log captures denied_chrome_extension reason for chrome-extension source", () => {
-    setCapableClient("host_cu", true);
-    const target = makeTarget();
-    preactivateHostProxySkills(target, "chrome-extension");
-
-    expect(loggedInfoCalls).toHaveLength(1);
-    const decisions = loggedInfoCalls[0].fields.decisions;
-    assert(isObjectRecord(decisions));
-    expect(decisions.host_cu).toEqual({
-      shouldAttach: false,
-      reason: "denied_chrome_extension",
-    });
-    expect(loggedInfoCalls[0].fields.preactivatedSkillIds).toEqual([]);
   });
 });

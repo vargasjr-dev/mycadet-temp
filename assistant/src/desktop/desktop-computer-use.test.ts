@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import {
   afterEach,
   beforeEach,
@@ -12,20 +11,11 @@ import {
 import sharp from "sharp";
 
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import { run as click } from "../config/bundled-skills/computer-use/tools/computer-use-click.js";
+import { clickWireName } from "../clients/actions.js";
+import { dispatchDesktopAction } from "../clients/desktop.js";
 import * as configLoader from "../config/loader.js";
-import { getBundledSkillsDir } from "../config/skills.js";
-import { surfaceProxyResolver } from "../daemon/conversation-surfaces.js";
 import { HostCuProxy } from "../daemon/host-cu-proxy.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
-import { parseToolManifestFile } from "../skills/tool-manifest.js";
-import { supportsClientOsForSkillTool } from "../tools/client-os.js";
-import { resolveExecutionTarget } from "../tools/execution-target.js";
-import {
-  createSkillTool,
-  createSkillToolsFromManifest,
-} from "../tools/skills/skill-tool-factory.js";
-import { sensitiveToolReach } from "../tools/tool-approval-handler.js";
 import {
   DesktopAutomationLease,
   desktopAutomationLease,
@@ -123,20 +113,13 @@ describe("virtual desktop computer use", () => {
   });
 
   for (const clickType of ["double", "right"] as const) {
-    test(`the bundled click wrapper executes a ${clickType} click`, async () => {
+    test(`the client executes a ${clickType} click`, async () => {
       const backend = driver();
       const proxy = new HostCuProxy(10);
-      await click(
-        { click_type: clickType, x: 30, y: 40 },
-        {
-          workingDir: "/tmp",
-          conversationId: "conv-123",
-          trustClass: "guardian",
-          proxyToolResolver: (name, input) =>
-            proxy.executeLocal(name, input, () =>
-              perform(name, input, signal(), backend),
-            ),
-        },
+      const name = clickWireName(clickType);
+      const input = { click_type: clickType, x: 30, y: 40 };
+      await proxy.executeLocal(name, input, () =>
+        perform(name, input, signal(), backend),
       );
       expect(backend.input.mock.calls[0][0]).toEqual([
         "mousemove",
@@ -538,7 +521,7 @@ describe("desktop computer-use routing", () => {
     ).mockResolvedValue({ content: "desktop", isError: false });
     spies.push(execute);
     expect(
-      await surfaceProxyResolver(ctx, "computer_use_observe", {
+      await dispatchDesktopAction(ctx, "computer_use_observe", {
         target: "assistant-desktop",
       }),
     ).toEqual({
@@ -561,7 +544,7 @@ describe("desktop computer-use routing", () => {
     spies.push(execute, spyOn(proxy, "isAvailable").mockReturnValue(false));
     expect(
       (
-        await surfaceProxyResolver(ctx, "computer_use_click", {
+        await dispatchDesktopAction(ctx, "computer_use_click", {
           target_client_id: "missing-client",
           x: 1,
           y: 2,
@@ -579,7 +562,7 @@ describe("desktop computer-use routing", () => {
     ).mockResolvedValue({ content: "desktop", isError: false });
     spies.push(execute, spyOn(proxy, "isAvailable").mockReturnValue(false));
     expect(
-      (await surfaceProxyResolver(ctx, "computer_use_point_at", {})).isError,
+      (await dispatchDesktopAction(ctx, "computer_use_point_at", {})).isError,
     ).toBe(true);
     expect(execute).not.toHaveBeenCalled();
   });
@@ -601,26 +584,6 @@ describe("desktop computer-use routing", () => {
     expect(shouldUseVirtualDesktop(context)).toBe(false);
   });
 
-  test("web skill tools include supported desktop actions without a native client", () => {
-    expect(
-      supportsClientOsForSkillTool(["macos"], "computer_use_sequence", context),
-    ).toBe(true);
-    expect(
-      supportsClientOsForSkillTool(
-        ["macos", "windows"],
-        "computer_use_drag",
-        context,
-      ),
-    ).toBe(true);
-    expect(
-      supportsClientOsForSkillTool(
-        ["macos"],
-        "computer_use_run_applescript",
-        context,
-      ),
-    ).toBe(false);
-  });
-
   test("routing uses frozen turn trust even when the resting conversation is guardian", async () => {
     const { ctx, proxy } = conversation();
     ctx.trustContext = { sourceChannel: "cadet", trustClass: "guardian" };
@@ -635,7 +598,7 @@ describe("desktop computer-use routing", () => {
     spies.push(execute, spyOn(proxy, "isAvailable").mockReturnValue(false));
     expect(
       (
-        await surfaceProxyResolver(ctx, "computer_use_observe", {
+        await dispatchDesktopAction(ctx, "computer_use_observe", {
           target: "assistant-desktop",
         })
       ).isError,
@@ -654,97 +617,11 @@ describe("desktop computer-use routing", () => {
       const host = spyOn(proxy, "request");
       spies.push(execute, host);
       await expect(
-        surfaceProxyResolver(ctx, "computer_use_observe", input),
+        dispatchDesktopAction(ctx, "computer_use_observe", input),
       ).rejects.toThrow();
       expect(execute).not.toHaveBeenCalled();
       expect(host).not.toHaveBeenCalled();
       expect(proxy.stepCount).toBe(0);
     });
-  }
-
-  for (const platform of [true, false]) {
-    for (const clientOs of ["web", "macos", "windows", "linux"] as const) {
-      test(`bundled tool policy and dispatch agree for ${platform ? "platform" : "local"} ${clientOs}`, async () => {
-        process.env.IS_CLOUD = String(platform);
-        const skillDir = join(getBundledSkillsDir(), "computer-use");
-        const manifest = parseToolManifestFile(join(skillDir, "TOOLS.json"));
-        const tools = createSkillToolsFromManifest(
-          manifest.tools,
-          skillDir,
-          "",
-          true,
-        );
-        const click = tools.find((tool) => tool.name === "computer_use_click")!;
-        const { ctx, proxy } = conversation();
-        ctx.currentTurnClientOs = clientOs;
-        const local = spyOn(
-          computerUse,
-          "executeDesktopComputerUse",
-        ).mockResolvedValue({ content: "desktop", isError: false });
-        spies.push(local, spyOn(proxy, "isAvailable").mockReturnValue(false));
-        const toolContext = {
-          ...context,
-          clientOs,
-          workingDir: "/tmp",
-          conversationId: "conv-123",
-          proxyToolResolver: (name: string, args: Record<string, unknown>) =>
-            surfaceProxyResolver(ctx, name, args),
-        };
-        for (const target of [
-          undefined,
-          "connected-computer",
-          "assistant-desktop",
-        ]) {
-          const virtual =
-            target === "assistant-desktop" ||
-            (target === undefined && platform && clientOs === "web");
-          const input = {
-            target,
-            x: 30,
-            y: 40,
-            reasoning: "Focus field",
-            ...(virtual ? { observation_id: "observation-123" } : {}),
-          };
-          const boundary = resolveExecutionTarget(click, input, toolContext);
-          expect(boundary).toBe(virtual ? "sandbox" : "host");
-          if (virtual) {
-            expect(sensitiveToolReach(click.name, boundary, input)).not.toBe(
-              "host",
-            );
-          } else {
-            expect(sensitiveToolReach(click.name, boundary, input)).toBe(
-              "host",
-            );
-          }
-          const calls = local.mock.calls.length;
-          const result = await click.execute(input, toolContext);
-          expect(result.isError).toBe(!(virtual && platform));
-          expect(local).toHaveBeenCalledTimes(
-            calls + (virtual && platform ? 1 : 0),
-          );
-        }
-        const calls = local.mock.calls.length;
-        const rejected = await click.execute(
-          { target: "invalid", reasoning: "Focus field" },
-          toolContext,
-        );
-        expect(rejected.isError).toBe(true);
-        expect(local).toHaveBeenCalledTimes(calls);
-        const entry = manifest.tools.find((tool) => tool.name === click.name)!;
-        for (const tool of [
-          createSkillTool(entry, "/tmp/skills/computer-use", "", true),
-          createSkillTool(entry, skillDir, "", false),
-          createSkillTool(entry, skillDir, "", true, "plugin-123"),
-        ]) {
-          expect(
-            resolveExecutionTarget(
-              tool,
-              { target: "assistant-desktop" },
-              toolContext,
-            ),
-          ).toBe("host");
-        }
-      });
-    }
   }
 });

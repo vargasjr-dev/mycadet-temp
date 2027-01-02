@@ -260,7 +260,7 @@ export class ToolExecutor {
       }
 
       // Execute the tool. Tools that forward to an external resolver
-      // (computer-use, ui-surface, apps, meet) handle that dispatch in
+      // (ui-surface, apps, meet) handle that dispatch in
       // their own `execute()` body — the executor no longer special-cases
       // proxy mode here.
       const toolTimeoutMs = computePerToolTimeoutMs(name, input);

@@ -944,7 +944,7 @@ describe("trust-gating via channel capabilities", () => {
     expect(result).not.toBe(message);
     const injected = textOf(result.content[0]);
     expect(injected).toContain("client_os: macos");
-    expect(injected).toContain("drive apps with the computer-use skill");
+    expect(injected).toContain("drive apps with assistant clients exec");
     expect(injected).toContain("`host_bash` is for shell commands");
     // No channel constraints — full desktop capabilities
     expect(injected).not.toContain("CHANNEL CONSTRAINTS");

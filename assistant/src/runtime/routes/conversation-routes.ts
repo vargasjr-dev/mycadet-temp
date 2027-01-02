@@ -81,10 +81,7 @@ import {
   renderHistoryContent,
 } from "../../daemon/handlers/shared.js";
 import { HostCuProxy } from "../../daemon/host-cu-proxy.js";
-import {
-  preactivateHostProxySkills,
-  shouldAttachHostProxyForCapability,
-} from "../../daemon/host-proxy-preactivation.js";
+import { shouldAttachHostProxyForCapability } from "../../daemon/host-proxy-preactivation.js";
 import { getAssistantName } from "../../daemon/identity-helpers.js";
 import type {
   HostProxyTransportMetadata,
@@ -2373,10 +2370,7 @@ export async function handleSendMessage(
     try {
       // Per-turn host-proxy setup, after the interrupt decision so the replacement
       // turn an interrupt starts gets what an idle send gets. A send that queues
-      // has returned above, and the turn it queued behind clears
-      // `preactivatedSkillIds` when it ends, so running this before the decision
-      // would leave a released send without the `computer-use`
-      // tools its client can service.
+      // has returned above. The dequeue path attaches its own proxy.
       //
       // `isProcessing()` reads false on every path that reaches here, bar the race
       // where another claim takes the lock in between. The guards below keep that
@@ -2396,17 +2390,6 @@ export async function handleSendMessage(
         }
       } else if (!conversation.isProcessing()) {
         conversation.setHostCuProxy(undefined);
-      }
-      // Preactivate only while the conversation is idle. A lock that changed hands
-      // since the interrupt decision sends this message to the queue instead, and
-      // the drain preactivates at dequeue time rather than mutating another turn's
-      // in-flight state.
-      if (!conversation.isProcessing()) {
-        preactivateHostProxySkills(
-          conversation,
-          sourceInterface,
-          sourceActorPrincipalId,
-        );
       }
 
       // Auto-deny pending confirmations for idle conversations. The legacy

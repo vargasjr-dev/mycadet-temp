@@ -4,10 +4,6 @@ import {
   parseClientOs,
   supportsHostProxy,
 } from "../channels/types.js";
-import {
-  canUseVirtualDesktop,
-  supportsVirtualDesktopComputerUse,
-} from "../desktop/virtual-desktop-feature.js";
 import { assistantEventHub } from "../runtime/assistant-event-hub.js";
 import type { HostProxyCapability } from "../types/host-capabilities.js";
 import type { ToolContext } from "./types.js";
@@ -28,7 +24,7 @@ export function desktopClientName(
     : "macOS";
 }
 
-function supportsClientOs(
+export function supportsClientOs(
   supportedClientOs: readonly ClientOs[] | undefined,
   clientOs: ClientOs | undefined,
 ): boolean {
@@ -37,15 +33,6 @@ function supportsClientOs(
     supportedClientOs === undefined ||
     supportedClientOs.includes(clientOs)
   );
-}
-
-function getSkillToolHostCapability(
-  toolName: string,
-): HostProxyCapability | undefined {
-  if (toolName.startsWith("computer_use_")) {
-    return "host_cu";
-  }
-  return undefined;
 }
 
 function getEligibleHostClientOs(
@@ -81,39 +68,6 @@ function getEligibleHostClientOs(
     }
   }
   return eligible;
-}
-
-export function supportsClientOsForSkillTool(
-  supportedClientOs: readonly ClientOs[] | undefined,
-  toolName: string,
-  context: HostClientContext,
-): boolean {
-  if (
-    supportsVirtualDesktopComputerUse(toolName) &&
-    canUseVirtualDesktop({
-      ...context,
-      trustClass: context.trustClass ?? "unknown",
-    })
-  ) {
-    return true;
-  }
-  if (supportedClientOs === undefined) {
-    return true;
-  }
-  const capability = getSkillToolHostCapability(toolName);
-  if (capability === undefined) {
-    return supportsClientOs(supportedClientOs, context.clientOs);
-  }
-  const eligible = getEligibleHostClientOs(capability, context);
-  if (eligible.size === 0) {
-    return supportsClientOs(supportedClientOs, context.clientOs);
-  }
-  for (const clientOs of eligible) {
-    if (supportedClientOs.includes(clientOs)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 export function resolveInvocationHostClientOs(

@@ -804,7 +804,7 @@ export function buildChannelCapabilityBlock(
   if (clientOs === "macos") {
     lines.push("");
     lines.push(
-      "On macOS, drive apps with the computer-use skill; `host_bash` is for shell commands.",
+      "On macOS, drive apps with assistant clients exec; `host_bash` is for shell commands.",
     );
   }
 
