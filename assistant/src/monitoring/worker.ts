@@ -17,7 +17,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { getConfig } from "../config/loader.js";
 import { runProfilerSweep } from "../daemon/profiler-run-store.js";
 import { resetDb } from "../persistence/db-connection.js";
-import { disableStreamSeqStamping } from "../runtime/assistant-stream-state.js";
 import { getMonitoringDataDir, getMonitoringPidPath } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import {
@@ -51,8 +50,6 @@ import { startWorkspaceGitHeartbeat } from "./workspace-git-heartbeat.js";
 const log = getLogger("monitoring-worker");
 
 async function main(): Promise<void> {
-  // Only the daemon stamps SSE seqs and writes the shared reservation file.
-  disableStreamSeqStamping();
   const config = getConfig();
   const pidPath = getMonitoringPidPath();
 

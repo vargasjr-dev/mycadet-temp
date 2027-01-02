@@ -21,7 +21,6 @@ import { stopMcpServerManager } from "../mcp/manager.js";
 import { MCP_RELOAD_SIGNAL_FILE } from "../mcp/reload-signal.js";
 import { resetDb } from "../persistence/db-connection.js";
 import { registerWorkerPluginSurface } from "../plugins/worker-plugin-surface.js";
-import { disableStreamSeqStamping } from "../runtime/assistant-stream-state.js";
 import { getScheduleWorkerPidPath, getSignalsDir } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import {
@@ -103,8 +102,6 @@ async function main(): Promise<void> {
   // The daemon spawns us after migrations succeed. Readiness is process-local,
   // so scheduled turns need that result here too.
   finishMigrations();
-  // Only the daemon stamps SSE seqs and writes the shared reservation file.
-  disableStreamSeqStamping();
   // Load config up front so a broken config fails the spawn (before the PID
   // file is written) instead of surfacing on the first tick.
   getConfig();

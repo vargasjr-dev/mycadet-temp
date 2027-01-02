@@ -17,12 +17,12 @@ import {
   _peekStreamForTesting,
   _resetStreamStateForTesting,
   _simulateRestartForTesting,
-  disableStreamSeqStamping,
   floorSeqAbove,
   getCurrentSeq,
   getReplayWindow,
   stampAndBuffer,
 } from "./assistant-stream-state.js";
+import { markCurrentProcessAsMain } from "./process-role.js";
 
 const CONV = "conv_test";
 
@@ -835,47 +835,37 @@ describe("assistant-stream-state", () => {
     });
   });
 
-  describe("disableStreamSeqStamping", () => {
-    const reservationPath = () =>
-      join(process.env.CADET_WORKSPACE_DIR!, "data", "stream-seq.json");
-
-    test("stamping is a complete no-op in a disabled process", () => {
-      disableStreamSeqStamping();
-      const a = mkEvent();
-      stampAndBuffer(a);
-      expect(a.seq).toBeUndefined();
-      expect(_peekStreamForTesting().ringLength).toBe(0);
-      expect(existsSync(reservationPath())).toBe(false);
-    });
-
-    test("getCurrentSeq reports no honest position in a disabled process", () => {
-      // A reservation exists on disk from an authoritative process; a
-      // disabled process must not adopt it as a reportable position.
-      stampAndBuffer(mkEvent());
-      disableStreamSeqStamping();
-      expect(getCurrentSeq()).toBe(0);
-    });
-
-    test("floorSeqAbove leaves the reservation file untouched in a disabled process", () => {
-      disableStreamSeqStamping();
+  test("a fresh process cannot stamp, buffer or reserve sequences until marked main", () => {
+    const path = join(
+      process.env.CADET_WORKSPACE_DIR!,
+      "data",
+      "stream-seq.json",
+    );
+    // Undo the test preload's main role to simulate a CLI or worker process.
+    delete globalThis.cadetAssistant?.mainProcess;
+    try {
+      const event = mkEvent();
       floorSeqAbove(5_000);
-      expect(existsSync(reservationPath())).toBe(false);
-    });
+      stampAndBuffer(event);
+      expect(event.seq).toBeUndefined();
+      expect(_peekStreamForTesting().ringLength).toBe(0);
+      expect(getCurrentSeq()).toBe(0);
+      expect(existsSync(path)).toBe(false);
 
-    test("_resetStreamStateForTesting restores stamping", () => {
-      disableStreamSeqStamping();
-      _resetStreamStateForTesting();
-      const a = mkEvent();
-      stampAndBuffer(a);
-      expect(a.seq).toBe(1);
-    });
+      markCurrentProcessAsMain();
+      stampAndBuffer(event);
+      expect(event.seq).toBe(1);
+      expect(existsSync(path)).toBe(true);
 
-    test("_simulateRestartForTesting restores stamping (a fresh process defaults authoritative)", () => {
-      disableStreamSeqStamping();
+      const reservation = readFileSync(path, "utf8");
+      delete globalThis.cadetAssistant?.mainProcess;
       _simulateRestartForTesting();
-      const a = mkEvent();
-      stampAndBuffer(a);
-      expect(a.seq).toBe(1);
-    });
+      expect(getCurrentSeq()).toBe(0);
+      floorSeqAbove(1_000_000);
+      stampAndBuffer(mkEvent());
+      expect(readFileSync(path, "utf8")).toBe(reservation);
+    } finally {
+      markCurrentProcessAsMain();
+    }
   });
 });

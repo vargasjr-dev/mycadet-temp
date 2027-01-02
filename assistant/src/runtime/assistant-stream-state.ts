@@ -75,6 +75,7 @@ import {
   matchesTargeting,
   type SubscriberIdentity,
 } from "./assistant-event-targeting.js";
+import { isMainDaemonProcess } from "./process-role.js";
 
 const log = getLogger("assistant-stream-state");
 
@@ -140,49 +141,10 @@ const state: AssistantStreamState = {
 };
 
 /**
- * Whether seq stamping is disabled in this process. The daemon is the
- * sole seq authority: sidecar worker processes run their own instance of
- * this module but share the workspace reservation file, so a worker that
- * stamped would issue seqs from its own counter — overlapping the
- * daemon's range (two different events carrying the same seq, which
- * clients seq-dedupe into dropped real events) — and race the daemon's
- * reservation writes. Worker-side hub publishes reach no SSE subscribers
- * (those live in the daemon), so an unstamped event loses nothing.
- */
-let stampingDisabled = false;
-
-// ── Public API ───────────────────────────────────────────────────────
-
-/**
- * Mark this process as a non-authoritative seq bystander: stamping, ring
- * buffering, reservation loads/writes, and {@link getCurrentSeq}
- * snapshots all become inert. Worker-process entrypoints call this once
- * at bootstrap, before any event can be published (enforced by
- * `worker-seq-stamping-guard.test.ts`). `getCurrentSeq` then reports
- * `0`, which persistence already treats as "no honest position"
- * (`recordConversationPersistedSeq` ignores it; conversation creation
- * stores it as NULL).
- */
-export function disableStreamSeqStamping(): void {
-  stampingDisabled = true;
-}
-
-/**
- * Whether seq stamping is disabled in this process ({@link
- * disableStreamSeqStamping}). `true` in sidecar worker processes, `false` in
- * the daemon. Callers use it to route seq/anchor authority to the daemon
- * instead of acting on this process's inert counter — a worker's
- * `getCurrentSeq()` reports `0` and its hub publishes reach no SSE subscriber.
- */
-export function isStreamSeqStampingDisabled(): boolean {
-  return stampingDisabled;
-}
-
-/**
  * Assign a monotonic global `seq` to a conversation-scoped event and push
- * it onto the ring buffer. No-op when `event.conversationId` is absent
- * (unscoped broadcasts are never replayable) and in processes where
- * stamping is disabled ({@link disableStreamSeqStamping}).
+ * it onto the replay ring. Only the main Assistant can issue sequences and
+ * update the shared reservation file. Other processes forward unstamped
+ * events to it over IPC. Unscoped broadcasts never enter the replay ring.
  *
  * When `options.targeting` is provided, the metadata is stored on the
  * ring entry so that {@link getReplayWindow} can re-apply the same
@@ -196,10 +158,7 @@ export function stampAndBuffer(
   event: AssistantEventEnvelope,
   options?: { targeting?: AssistantEventPublishOptions },
 ): void {
-  if (stampingDisabled) {
-    return;
-  }
-  if (event.conversationId == null) {
+  if (event.conversationId == null || !isMainDaemonProcess()) {
     return;
   }
 
@@ -304,7 +263,8 @@ export function getReplayWindow(
  * {@link stampAndBuffer}, or the persisted reservation ceiling when this
  * process hasn't stamped yet (every seq a previous process could have
  * emitted is at or below that ceiling). `0` only on a true cold start
- * with no reservation file.
+ * with no reservation file. Other processes always report zero so they
+ * cannot advance a conversation snapshot beyond its persisted content.
  *
  * Read synchronously right after emitting an event to learn that event's
  * `seq`: `stampAndBuffer` runs inline on the publish path (before the
@@ -312,7 +272,7 @@ export function getReplayWindow(
  * returning and this read on the single-threaded event loop.
  */
 export function getCurrentSeq(): number {
-  if (stampingDisabled) {
+  if (!isMainDaemonProcess()) {
     return 0;
   }
   loadSeqReservation();
@@ -336,7 +296,7 @@ export function getCurrentSeq(): number {
  * no-op.
  */
 export function floorSeqAbove(highestIssuedSeq: number): void {
-  if (stampingDisabled) {
+  if (!isMainDaemonProcess()) {
     return;
   }
   loadSeqReservation();
@@ -351,7 +311,6 @@ export function floorSeqAbove(highestIssuedSeq: number): void {
  * Reset all stream state. Test-only.
  */
 export function _resetStreamStateForTesting(): void {
-  stampingDisabled = false;
   state.nextSeq = 1;
   // Mark the reservation as loaded with no ceiling AND remove any
   // reservation file a previous test wrote into the (per-process temp)
@@ -370,7 +329,6 @@ export function _resetStreamStateForTesting(): void {
  * next stamp to reload the persisted seq reservation. Test-only.
  */
 export function _simulateRestartForTesting(): void {
-  stampingDisabled = false;
   state.nextSeq = 1;
   state.reservedSeqCeiling = 0;
   state.seqReservationLoaded = false;

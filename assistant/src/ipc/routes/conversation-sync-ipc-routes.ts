@@ -1,20 +1,7 @@
 /**
- * IPC-only route the sidecar workers (schedule, memory) call after persisting
- * a conversation's turn rows.
- *
- * Workers disable SSE seq stamping (`disableStreamSeqStamping`) so the daemon
- * is the sole seq authority; a worker's own `getCurrentSeq()` reports `0` and
- * its `publishConversationMessagesChanged` broadcast reaches no SSE subscriber.
- * Left there, a worker-persisted turn records no snapshot anchor
- * (`conversations.seq` stays NULL/stale) and no live client learns the
- * conversation changed, so an already-open conversation updates only on
- * switch/reload.
- *
- * This route runs the notification on the daemon instead: it records the
- * snapshot anchor from the daemon's own seq authority and republishes the
- * messages-changed invalidation on the daemon's hub, where real subscribers
- * observe it. (How the anchor is chosen so it never claims un-flushed content:
- * see the handler.)
+ * After another process persists a turn, the main Assistant records the
+ * snapshot sequence and publishes the messages-changed invalidation. Only
+ * the main process knows how far the live stream has been flushed to disk.
  *
  * IPC-only: registered directly on the assistant IPC server (see
  * `assistant-server.ts`), never in the shared `ROUTES` array. DB-migration
