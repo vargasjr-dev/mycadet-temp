@@ -1088,7 +1088,7 @@ const risk_classifier_parity__BASH_TEST_CASES: Array<[string, RiskLevel]> = [
   ["git -C /path push", RiskLevel.Medium],
   ["git --git-dir /path/to/.git push", RiskLevel.Medium],
   ["git --no-pager push", RiskLevel.Medium],
-  ["rm BOOTSTRAP.md", RiskLevel.Medium],
+  ["rm BOOTSTRAP.md", RiskLevel.High],
 
   // High risk — registry classifies these commands as high
   ["bun test", RiskLevel.High],

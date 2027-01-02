@@ -11,7 +11,6 @@ import { ChannelId } from "@mycadet/service-contracts/channels";
 import { eq } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
-import { cleanupBootstrapFiles } from "../prompts/bootstrap-cleanup.js";
 import { getCurrentSeq } from "../runtime/assistant-stream-state.js";
 import { getLogger } from "../util/logger.js";
 import { initConversationDir } from "./conversation-disk-view.js";
@@ -21,27 +20,6 @@ import { getDb } from "./db-connection.js";
 import { conversationKeys, conversations } from "./schema/conversations.js";
 
 const log = getLogger("conversation-key-store");
-
-/**
- * Set after the first *standard* conversation is created so BOOTSTRAP.md is
- * deleted on the second. Background creates never touch it.
- */
-let firstConversationSeen = false;
-
-/**
- * Test-only reset of the process-global first-conversation flag, so a test file
- * can replay the "fresh install" sequence more than once.
- */
-export function _resetFirstConversationSeenForTesting(): void {
-  firstConversationSeen = false;
-}
-
-export function recordStandardConversationCreated(): void {
-  if (firstConversationSeen) {
-    cleanupBootstrapFiles("new conversation created after onboarding");
-  }
-  firstConversationSeen = true;
-}
 
 export interface ConversationKeyMapping {
   id: string;
@@ -181,8 +159,6 @@ export function getOrCreateConversation(
      * what every caller did before this option existed.
      */
     origin?: ChannelId;
-    /** The caller records creation after required setup succeeds. */
-    deferBootstrapCleanup?: boolean;
   },
 ): {
   conversationId: string;
@@ -298,9 +274,6 @@ export function getOrCreateConversation(
 
   if (result.created) {
     initConversationDir(result.conversation);
-    if (conversationType === "standard" && !opts?.deferBootstrapCleanup) {
-      recordStandardConversationCreated();
-    }
     // Attribution for every key-materialized conversation: this is the single
     // choke point through which all unseen-key creations flow, and the key
     // shape + caller frames identify the entry point from the log alone. The

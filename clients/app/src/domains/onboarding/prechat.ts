@@ -55,8 +55,6 @@ export interface PreChatOnboardingContext {
    * research-onboarding "Let's chat" handoff.
    */
   initialMessageHidden?: boolean;
-  /** Bootstrap template filename for the daemon to use. */
-  bootstrapTemplate?: string;
   /** Skills to eagerly load. */
   skills?: string[];
   /**
@@ -314,12 +312,6 @@ function isPreChatOnboardingContext(
   if (
     candidate.initialMessageHidden !== undefined &&
     typeof candidate.initialMessageHidden !== "boolean"
-  ) {
-    return false;
-  }
-  if (
-    candidate.bootstrapTemplate !== undefined &&
-    typeof candidate.bootstrapTemplate !== "string"
   ) {
     return false;
   }

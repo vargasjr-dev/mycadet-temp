@@ -1,7 +1,3 @@
-import { existsSync } from "node:fs";
-
-import { getWorkspacePromptPath } from "../util/layout.js";
-
 type Tone = "grounded" | "warm" | "energetic" | "poetic";
 
 export interface OnboardingGreetingContext {
@@ -17,7 +13,6 @@ export interface OnboardingGreetingContext {
 /**
  * Returns `true` when all of the following are true:
  * - `conversationMessageCount === 0` (no prior messages in this conversation)
- * - BOOTSTRAP.md exists at the workspace prompt path
  * - The trimmed content matches the macOS wake-up greeting (case-insensitive)
  */
 export function isWakeUpGreeting(
@@ -25,9 +20,6 @@ export function isWakeUpGreeting(
   conversationMessageCount: number,
 ): boolean {
   if (conversationMessageCount !== 0) {
-    return false;
-  }
-  if (!existsSync(getWorkspacePromptPath("BOOTSTRAP.md"))) {
     return false;
   }
   return (

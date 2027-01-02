@@ -124,7 +124,6 @@ import {
 import {
   getConversationByKey,
   getOrCreateConversation,
-  recordStandardConversationCreated,
 } from "../../persistence/conversation-key-store.js";
 import { searchConversations } from "../../persistence/conversation-queries.js";
 import { isBackgroundEventMetadata } from "../../persistence/conversation-types.js";
@@ -1538,7 +1537,6 @@ export async function handleSendMessage(
       cohort?: string;
       websiteUrl?: string;
       contentSourceUrl?: string;
-      bootstrapTemplate?: string;
       initialMessage?: string;
       skills?: string[];
       researchFindings?: string[];
@@ -1740,8 +1738,6 @@ export async function handleSendMessage(
     inboundConversationId === undefined &&
     !conversationKey &&
     sourceChannel === "cadet";
-  const deferBootstrapCleanup =
-    mintConversation && requestedRiskThreshold !== undefined;
   if (inboundConversationId !== undefined) {
     const existing = getConversation(inboundConversationId);
     if (!existing) {
@@ -1773,7 +1769,6 @@ export async function handleSendMessage(
       // attributed from the moment it exists rather than on its first
       // message.
       origin: sourceChannel,
-      ...(deferBootstrapCleanup ? { deferBootstrapCleanup: true } : {}),
     });
   }
 
@@ -1798,9 +1793,7 @@ export async function handleSendMessage(
       // unannounced, server-minted chat with no messages.
       if (mintConversation && mapping.created) {
         try {
-          if (hasMessages(mapping.conversationId)) {
-            recordStandardConversationCreated();
-          } else {
+          if (!hasMessages(mapping.conversationId)) {
             deleteConversation(mapping.conversationId);
           }
         } catch (cleanupError) {
@@ -1812,10 +1805,6 @@ export async function handleSendMessage(
       }
       throw error;
     }
-  }
-
-  if (deferBootstrapCleanup && mapping.created) {
-    recordStandardConversationCreated();
   }
 
   const smDeps = deps.sendMessageDeps;
@@ -1937,10 +1926,10 @@ export async function handleSendMessage(
   const websiteUrl = sanitizeUrl(body.onboarding?.websiteUrl);
   const contentSourceUrl = sanitizeUrl(body.onboarding?.contentSourceUrl);
   const scanUrl = websiteUrl || contentSourceUrl;
-  const isWakeUp = isWakeUpGreeting(
-    trimmedContent,
-    conversation.getMessages().length,
-  );
+  // Older onboarding clients omit scripted. Always honor an explicitly typed message.
+  const isWakeUp =
+    (body.scripted ?? isFirstOnboarding) &&
+    isWakeUpGreeting(trimmedContent, conversation.getMessages().length);
   const isScanPath = !!scanUrl && isWakeUp;
   // Self-intro path: when we know a name, send a natural introduction on the
   // user's behalf instead of the canned greeting, so the assistant generates a
@@ -3297,7 +3286,7 @@ export const ROUTES: RouteDefinition[] = [
         .boolean()
         .optional()
         .describe(
-          "When true, this turn was auto-sent on the user's behalf rather than typed by them: onboarding research prompts, the personality rewrite message, research corrections, hidden kickoff greetings, the legacy pre-chat bootstrap. Stamped onto the persisted message and forwarded to turn telemetry, where activation metrics exclude it. Send false for a genuine typed message; OMIT the field only if the client genuinely cannot tell, since absent means UNKNOWN and a wrong false is trusted downstream. Independent of `hidden`: a turn can be visible and scripted (the research prompt) or hidden and scripted (the kickoff greeting).",
+          "When true, this turn was auto-sent on the user's behalf rather than typed by them: onboarding research prompts, the personality rewrite message, research corrections, hidden kickoff greetings, the legacy pre-chat greeting. Stamped onto the persisted message and forwarded to turn telemetry, where activation metrics exclude it. Send false for a genuine typed message; OMIT the field only if the client genuinely cannot tell, since absent means UNKNOWN and a wrong false is trusted downstream. Independent of `hidden`: a turn can be visible and scripted (the research prompt) or hidden and scripted (the kickoff greeting).",
         ),
       onboarding: z
         .object({
@@ -3313,7 +3302,6 @@ export const ROUTES: RouteDefinition[] = [
           cohort: z.string().optional(),
           websiteUrl: z.string().optional(),
           contentSourceUrl: z.string().optional(),
-          bootstrapTemplate: z.string().optional(),
           initialMessage: z.string().optional(),
           skills: z.array(z.string()).optional(),
           researchFindings: z

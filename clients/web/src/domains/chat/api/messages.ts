@@ -524,9 +524,6 @@ export async function postChatMessage(
     if (normalizedOnboarding.cohort !== undefined) {
       onboardingDict.cohort = normalizedOnboarding.cohort;
     }
-    if (normalizedOnboarding.bootstrapTemplate !== undefined) {
-      onboardingDict.bootstrapTemplate = normalizedOnboarding.bootstrapTemplate;
-    }
     if (
       normalizedOnboarding.initialMessage !== undefined &&
       normalizedOnboarding.initialMessage

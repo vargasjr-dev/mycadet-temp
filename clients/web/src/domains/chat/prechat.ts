@@ -36,8 +36,6 @@ export interface PreChatOnboardingContext {
    * research-onboarding "Let's chat" handoff.
    */
   initialMessageHidden?: boolean;
-  /** Bootstrap template filename for the daemon to use. */
-  bootstrapTemplate?: string;
   /** Skills to eagerly load. */
   skills?: string[];
   researchFindings?: string[];
@@ -280,12 +278,6 @@ function isPreChatOnboardingContext(
   ) {
     return false;
   }
-  if (
-    candidate.bootstrapTemplate !== undefined &&
-    typeof candidate.bootstrapTemplate !== "string"
-  ) {
-    return false;
-  }
   if (candidate.skills !== undefined) {
     if (!Array.isArray(candidate.skills)) {
       return false;
@@ -308,8 +300,7 @@ export function setPendingPreChatContext(ctx: PreChatOnboardingContext): void {
   try {
     storage.removeItem(STORAGE_KEY);
     storage.setItem(STORAGE_KEY, JSON.stringify(ctx));
-  } catch {
-  }
+  } catch {}
 }
 
 /**

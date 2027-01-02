@@ -532,7 +532,6 @@ describe("isControlPlaneWorkspaceWrite / prompt surfaces", () => {
     "IDENTITY.md",
     "SOUL.md",
     "VOICE.md",
-    "BOOTSTRAP.md",
     "users/alice.md",
     "users/default.md",
     "channels/general.md",

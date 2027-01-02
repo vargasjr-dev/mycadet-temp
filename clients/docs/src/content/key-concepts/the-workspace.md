@@ -98,10 +98,6 @@ Removing a custom avatar restores the character avatar automatically. The image 
 
 ## Files you might see briefly
 
-### BOOTSTRAP.md
-
-This file only exists during onboarding. It's the script your assistant follows for your first conversation — figuring out its name, its vibe, who you are, and what you need help with. Once onboarding is complete, the assistant deletes it. If you see it in your workspace, onboarding hasn't finished yet.
-
 ### UPDATES.md
 
 When your assistant gets an update, release notes appear in this file. The assistant reads them, decides what's worth telling you about, and then deletes the file. You might catch it between updates, but it's not meant to stick around.

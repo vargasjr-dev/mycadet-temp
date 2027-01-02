@@ -1,11 +1,4 @@
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getIsContainerized } from "../config/env-registry.js";
@@ -15,15 +8,9 @@ import type { TrustContext } from "../daemon/trust-context-types.js";
 import { derivePersonaTrustFlags } from "../runtime/trust-class.js";
 import type { OnboardingContext } from "../types/onboarding-context.js";
 import { resolveBundledDir } from "../util/bundled-asset.js";
-import {
-  getConversationsDir,
-  getWorkspaceDir,
-  getWorkspacePromptPath,
-} from "../util/layout.js";
+import { getWorkspaceDir, getWorkspacePromptPath } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
-import { getObjectProperty } from "../util/object.js";
 import { stripCommentLines } from "../util/strip-comment-lines.js";
-import { cleanupBootstrapFiles } from "./bootstrap-cleanup.js";
 import { SYSTEM_PROMPT_CACHE_BOUNDARY } from "./cache-boundary.js";
 import { resolveDelegateIndependentTasks } from "./delegation-gate.js";
 import { resolveGuardianPersona, resolveUserSlug } from "./persona-resolver.js";
@@ -34,102 +21,12 @@ const log = getLogger("system-prompt");
 
 const PROMPT_FILES = ["IDENTITY.md", "SOUL.md"] as const;
 
-function hasPopulatedUsersDir(): boolean {
-  try {
-    const usersDir = join(getWorkspaceDir(), "users");
-    if (!existsSync(usersDir)) {
-      return false;
-    }
-    return readdirSync(usersDir).length > 0;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Conversation types that are internal side channels rather than threads the
- * user opens: onboarding research, personality/identity rewrites, heartbeat
- * and scheduled runs, plus legacy private rows.
- */
-const HIDDEN_CONVERSATION_TYPES = new Set([
-  "background",
-  "scheduled",
-  "private",
-]);
-
-/**
- * Whether the workspace carries at least one standard (user-visible)
- * conversation.
- *
- * Classifies each disk-view directory by the `type` in its `meta.json` rather
- * than counting raw directory entries, because hidden side threads get a
- * disk-view directory too and must not be mistaken for the user's own history.
- * The type read here is the same value `countConversations("standard")` filters
- * on, but the answer comes off disk rather than out of the database:
- * `ensurePromptFiles()` runs before `initializeDb()` settles in
- * `main.ts`, so a query here would hit a partially-migrated schema.
- *
- * Only directories are classified. The layout is browsable, so stray files such
- * as `.DS_Store` sit beside the conversations, and a `meta.json` read under one
- * fails indistinguishably from an unreadable conversation. Directory names are
- * not filtered further, because both the canonical `<ISO>_<id>` layout and the
- * legacy `<id>_<ISO>` one name real conversations.
- *
- * A directory whose `meta.json` is missing or unreadable counts as standard: a
- * directory the daemon cannot classify is far more likely to be legacy history
- * than a side thread, and over-counting only keeps onboarding from re-running.
- */
-function hasStandardConversations(): boolean {
-  try {
-    const convDir = getConversationsDir();
-    if (!existsSync(convDir)) {
-      return false;
-    }
-    return readdirSync(convDir, { withFileTypes: true }).some((entry) => {
-      if (!entry.isDirectory()) {
-        return false;
-      }
-      try {
-        const meta: unknown = JSON.parse(
-          readFileSync(join(convDir, entry.name, "meta.json"), "utf-8"),
-        );
-        const type = getObjectProperty(meta, "type");
-        return typeof type !== "string" || !HIDDEN_CONVERSATION_TYPES.has(type);
-      } catch {
-        return true;
-      }
-    });
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Copy template prompt files into the data directory if they don't already exist.
- * Called once during daemon startup so users always have discoverable files to edit.
- *
- * BOOTSTRAP.md is handled separately: it is only created when *none* of the core
- * prompt files existed beforehand (a truly fresh install).  This prevents the
- * daemon from recreating the file on every restart after the user deletes it to
- * signal that onboarding is complete.
- */
 export function ensurePromptFiles(): void {
   const templatesDir = resolveBundledDir(
     import.meta.dirname ?? __dirname,
     "templates",
     "templates",
   );
-
-  // Track whether this is a fresh workspace.  A workspace counts as fresh
-  // only when none of these signals are present: core prompt files, a
-  // populated `users/` directory, or existing standard conversations.
-  // Upgraded workspaces that dropped USER.md but still carry personas or
-  // history would otherwise be mistaken for fresh installs and re-trigger
-  // onboarding.
-  const isFirstRun =
-    PROMPT_FILES.every((file) => !existsSync(getWorkspacePromptPath(file))) &&
-    !hasPopulatedUsersDir() &&
-    !hasStandardConversations();
 
   for (const file of PROMPT_FILES) {
     const dest = getWorkspacePromptPath(file);
@@ -148,73 +45,6 @@ export function ensurePromptFiles(): void {
     } catch (err) {
       log.warn({ err, file }, "Failed to create prompt file from template");
     }
-  }
-
-  // Only seed BOOTSTRAP.md on a truly fresh install so that deleting it
-  // reliably signals onboarding completion across daemon restarts.
-  if (isFirstRun) {
-    const bootstrapDest = getWorkspacePromptPath("BOOTSTRAP.md");
-    if (!existsSync(bootstrapDest)) {
-      const bootstrapSrc = join(templatesDir, "BOOTSTRAP.md");
-      try {
-        if (existsSync(bootstrapSrc)) {
-          copyFileSync(bootstrapSrc, bootstrapDest);
-          log.info(
-            { file: "BOOTSTRAP.md", dest: bootstrapDest },
-            "Created BOOTSTRAP.md for first-run onboarding",
-          );
-        }
-      } catch (err) {
-        log.warn(
-          { err, file: "BOOTSTRAP.md" },
-          "Failed to create BOOTSTRAP.md from template",
-        );
-      }
-    }
-
-    // Also seed BOOTSTRAP-REFERENCE.md (ui_show payloads read on-demand)
-    const refDest = getWorkspacePromptPath("BOOTSTRAP-REFERENCE.md");
-    if (!existsSync(refDest)) {
-      const refSrc = join(templatesDir, "BOOTSTRAP-REFERENCE.md");
-      try {
-        if (existsSync(refSrc)) {
-          copyFileSync(refSrc, refDest);
-          log.info(
-            { file: "BOOTSTRAP-REFERENCE.md", dest: refDest },
-            "Created BOOTSTRAP-REFERENCE.md for first-run onboarding",
-          );
-        }
-      } catch (err) {
-        log.warn(
-          { err, file: "BOOTSTRAP-REFERENCE.md" },
-          "Failed to create BOOTSTRAP-REFERENCE.md from template",
-        );
-      }
-    }
-  }
-
-  // Auto-delete stale BOOTSTRAP.md at startup.  The model is instructed to
-  // delete it at the end of the first conversation, but if the user closes
-  // the app or starts a new thread before the model gets another turn, it
-  // never gets the chance.  If BOOTSTRAP.md still exists but prior standard
-  // conversations are present, the onboarding window has passed, so clean up.
-  //
-  // Only standard conversations count.  Onboarding mints hidden side threads
-  // before the user's first visible chat, so counting those would delete
-  // BOOTSTRAP.md out from under that chat on the next daemon restart.
-  //
-  // This gate is one conversation stricter than the in-process gate in
-  // `persistence/conversation-key-store.ts`, which keeps BOOTSTRAP.md through
-  // the whole first standard conversation and deletes it when a second one is
-  // created.  A restart while the user is still inside that first conversation
-  // deletes BOOTSTRAP.md from under it.
-  const bootstrapCleanup = getWorkspacePromptPath("BOOTSTRAP.md");
-  if (
-    !isFirstRun &&
-    existsSync(bootstrapCleanup) &&
-    hasStandardConversations()
-  ) {
-    cleanupBootstrapFiles("prior conversations exist");
   }
 
   // Seed HEARTBEAT.md — always created if missing so the heartbeat service
@@ -263,82 +93,6 @@ export function ensurePromptFiles(): void {
 }
 
 /**
- * One-shot swap: if the workspace BOOTSTRAP.md is still the unmodified generic
- * template AND a matching template file exists in the bundled templates dir,
- * overwrite the workspace file with the specified variant.  No-op when
- * BOOTSTRAP.md has been deleted, modified, or the template file is missing.
- */
-export function maybeReseedBootstrap(templateFileName: string): boolean {
-  // Path traversal guard: reject filenames containing directory separators or
-  // parent-directory references, and require a `.md` extension.
-  if (
-    templateFileName.includes("/") ||
-    templateFileName.includes("..") ||
-    !templateFileName.endsWith(".md")
-  ) {
-    log.warn(
-      { templateFileName },
-      "Rejected bootstrap template filename: invalid characters or extension",
-    );
-    return false;
-  }
-
-  const bootstrapPath = getWorkspacePromptPath("BOOTSTRAP.md");
-  if (!existsSync(bootstrapPath)) {
-    return false;
-  }
-
-  const currentContent = readPromptFile(bootstrapPath);
-  // Compare against the GENERIC "BOOTSTRAP.md" template, not the specified
-  // one.  After the swap, the workspace content no longer matches the generic
-  // template, so this guard returns false on subsequent calls — making the
-  // swap idempotent.  Do NOT change the comparison target to the provided
-  // template filename; that would re-swap on every prompt build.
-  if (!isTemplateContent(currentContent, "BOOTSTRAP.md")) {
-    return false;
-  }
-
-  const templatesDir = resolveBundledDir(
-    import.meta.dirname ?? __dirname,
-    "templates",
-    "templates",
-  );
-  const templatePath = join(templatesDir, templateFileName);
-  if (!existsSync(templatePath)) {
-    log.warn(
-      { templateFileName },
-      "Bootstrap template not found, keeping generic BOOTSTRAP.md",
-    );
-    return false;
-  }
-
-  try {
-    const templateContent = readFileSync(templatePath, "utf-8");
-    writeFileSync(bootstrapPath, templateContent, "utf-8");
-    log.info(
-      { templateFileName },
-      "Replaced generic BOOTSTRAP.md with specified template",
-    );
-    return true;
-  } catch (err) {
-    log.warn(
-      { err, templateFileName },
-      "Failed to reseed BOOTSTRAP.md with template",
-    );
-    return false;
-  }
-}
-
-/**
- * Reseed BOOTSTRAP.md from the requested onboarding template (one-shot,
- * idempotent). No-op when the workspace's BOOTSTRAP.md is missing or has been
- * customized away from the generic template.
- */
-export function applyBootstrapTemplate(bootstrapTemplate: string): void {
-  maybeReseedBootstrap(bootstrapTemplate);
-}
-
-/**
  * Explicit prompt-build override for builds that run outside the
  * inbound-turn pipeline (agent wakes). Each field, when present, takes
  * precedence over the corresponding derivation in {@link buildSystemPrompt}.
@@ -365,7 +119,6 @@ export interface SystemPromptPersonaOverride {
 
 export interface BuildSystemPromptOptions {
   hasNoClient?: boolean;
-  excludeBootstrap?: boolean;
   excludeCustomPrefix?: boolean;
   trustContext?: TrustContext;
   channelCapabilities?: ChannelCapabilities;
@@ -379,10 +132,6 @@ export interface BuildSystemPromptOptions {
    * carries an internal guardian trust context with no requester identity.
    */
   personaOverride?: SystemPromptPersonaOverride;
-  /**
-   * When present and the activation-rail bootstrap template is selected,
-   * the conversation is marked as an activation session.
-   */
   conversationId?: string;
   /**
    * Whether the turn this prompt serves can actually spawn subagents, one of
@@ -416,16 +165,8 @@ export interface BuildSystemPromptOptions {
  * file-backed bodies, and runtime-computed transforms.
  */
 export function buildSystemPrompt(options?: BuildSystemPromptOptions): string {
-  // One-shot bootstrap reseed, at prompt build for prompt paths outside the
-  // onboarding-context entry point (idempotent — no-op once BOOTSTRAP.md is
-  // customized).
-  const bootstrapTemplate = options?.onboardingContext?.bootstrapTemplate;
-  if (bootstrapTemplate) {
-    applyBootstrapTemplate(bootstrapTemplate);
-  }
-
   // Slugs used by the persona sections (`10-user-persona`,
-  // `11-channel-persona`) and the BOOTSTRAP block.  `userSlug` is the
+  // `11-channel-persona`).  `userSlug` is the
   // raw slug derived from the caller's trust context (falling back to
   // the guardian's contact, then to "default" when nothing resolves);
   // `users/<slug>.md → users/default.md` fallback lives in the

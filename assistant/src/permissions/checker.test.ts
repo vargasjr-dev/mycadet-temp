@@ -425,24 +425,6 @@ describe("Permission Checker", () => {
       expect(result.decision).toBe("allow");
     });
 
-    test("file_write of workspace BOOTSTRAP.md is auto-allowed", async () => {
-      const bootstrapPath = join(checkerTestDir, "BOOTSTRAP.md");
-      const result = await check("file_write", { path: bootstrapPath }, "/tmp");
-      expect(result.decision).toBe("allow");
-    });
-
-    test("file_read of workspace BOOTSTRAP.md is auto-allowed", async () => {
-      const bootstrapPath = join(checkerTestDir, "BOOTSTRAP.md");
-      const result = await check("file_read", { path: bootstrapPath }, "/tmp");
-      expect(result.decision).toBe("allow");
-    });
-
-    test("file_edit of workspace BOOTSTRAP.md is auto-allowed", async () => {
-      const bootstrapPath = join(checkerTestDir, "BOOTSTRAP.md");
-      const result = await check("file_edit", { path: bootstrapPath }, "/tmp");
-      expect(result.decision).toBe("allow");
-    });
-
     test("file_write of non-workspace file is auto-allowed (Low risk)", async () => {
       const otherPath = join(checkerTestDir, "OTHER.md");
       const result = await check("file_write", { path: otherPath }, "/home");

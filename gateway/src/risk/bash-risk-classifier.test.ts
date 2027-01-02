@@ -1459,73 +1459,12 @@ describe("P3 regression: non-empty reason for low-risk commands", () => {
   });
 });
 
-// ── rm safe-file downgrade ───────────────────────────────────────────────────
-
-describe("rm safe-file downgrade", () => {
+describe("rm of legacy onboarding files", () => {
   const classifier = makeClassifier();
 
-  test("rm BOOTSTRAP.md with toolName bash → medium", async () => {
+  test("rm BOOTSTRAP.md with toolName bash → high", async () => {
     const result = await classifier.classify({
       command: "rm BOOTSTRAP.md",
-      toolName: "bash",
-    });
-    expect(result.riskLevel).toBe("medium");
-    expect(result.reason).toContain("BOOTSTRAP.md");
-  });
-
-  test("rm BOOTSTRAP.md with toolName host_bash → high (no downgrade on host)", async () => {
-    const result = await classifier.classify({
-      command: "rm BOOTSTRAP.md",
-      toolName: "host_bash",
-    });
-    expect(result.riskLevel).toBe("high");
-  });
-
-  test("rm BOOTSTRAP.md other.txt with toolName bash → high (multiple args, no downgrade)", async () => {
-    const result = await classifier.classify({
-      command: "rm BOOTSTRAP.md other.txt",
-      toolName: "bash",
-    });
-    expect(result.riskLevel).toBe("high");
-  });
-
-  test("rm -f BOOTSTRAP.md with toolName bash → medium (benign flag, safe file)", async () => {
-    const result = await classifier.classify({
-      command: "rm -f BOOTSTRAP.md",
-      toolName: "bash",
-    });
-    expect(result.riskLevel).toBe("medium");
-    expect(result.reason).toContain("BOOTSTRAP.md");
-  });
-
-  test("rm -v BOOTSTRAP.md with toolName bash → medium (benign flag)", async () => {
-    const result = await classifier.classify({
-      command: "rm -v BOOTSTRAP.md",
-      toolName: "bash",
-    });
-    expect(result.riskLevel).toBe("medium");
-    expect(result.reason).toContain("BOOTSTRAP.md");
-  });
-
-  test("rm -fi BOOTSTRAP.md with toolName bash → high (combined flag not in benign set)", async () => {
-    const result = await classifier.classify({
-      command: "rm -fi BOOTSTRAP.md",
-      toolName: "bash",
-    });
-    expect(result.riskLevel).toBe("high");
-  });
-
-  test("rm -rf BOOTSTRAP.md with toolName bash → high (-rf not benign)", async () => {
-    const result = await classifier.classify({
-      command: "rm -rf BOOTSTRAP.md",
-      toolName: "bash",
-    });
-    expect(result.riskLevel).toBe("high");
-  });
-
-  test("rm path/to/BOOTSTRAP.md with toolName bash → high (contains path, no downgrade)", async () => {
-    const result = await classifier.classify({
-      command: "rm path/to/BOOTSTRAP.md",
       toolName: "bash",
     });
     expect(result.riskLevel).toBe("high");

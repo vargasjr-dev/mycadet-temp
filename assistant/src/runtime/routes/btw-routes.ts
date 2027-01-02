@@ -5,9 +5,8 @@
  * definitions, and message history for prompt-cache efficiency; the
  * empty-state greeting targets no real conversation and sends no tools. Uses
  * the conversation's system prompt when a conversation-specific override is
- * active; otherwise builds a fresh prompt excluding BOOTSTRAP.md so first-run
- * onboarding instructions don't leak into cosmetic UI calls like identity
- * intro generation. The response is streamed as SSE events (`btw_text_delta`,
+ * active. Otherwise it builds a fresh prompt.
+ * The response is streamed as SSE events (`btw_text_delta`,
  * `btw_complete`, `btw_error`).
  *
  * No messages are persisted. The conversation's processing flag is never set or checked.
