@@ -240,7 +240,8 @@ async function runCadet(
       {
         ...options,
         stdio: ["ignore", "pipe", "pipe"],
-        timeout: 600_000,
+        // Cold CPU-only Ollama replies can exceed ten minutes on GitHub runners.
+        timeout: profile.provider === "ollama" ? 900_000 : 600_000,
       },
     );
     let stderr = "";
