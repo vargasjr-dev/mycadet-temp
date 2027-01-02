@@ -9,12 +9,12 @@ export async function applyRename(
     return false;
   }
   try {
-    const result = await configSetPost({
+    await configSetPost({
       path: { assistant_id: assistantId },
       body: { path: "identity.name", value: name },
-      throwOnError: false,
+      throwOnError: true,
     });
-    return result.response.ok;
+    return true;
   } catch {
     return false;
   }
