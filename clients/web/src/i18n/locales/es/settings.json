@@ -1213,7 +1213,7 @@
     "enable": "Activar notificaciones"
   },
   "activity": {
-    "title": "Supervisión",
+    "title": "Actividad",
     "allConversations": "Todas las conversaciones",
     "conversationTools": "Llamadas a herramientas en esta conversación",
     "description": "Llamadas recientes a herramientas, de la más nueva a la más antigua. Abre una para ver la entrada y una vista previa del resultado.",

@@ -1330,7 +1330,7 @@
     "enable": "启用通知"
   },
   "activity": {
-    "title": "监控",
+    "title": "活动",
     "allConversations": "所有对话",
     "conversationTools": "此对话中的工具调用",
     "description": "最近的工具调用，最新的在前。展开调用可查看输入和结果预览。",

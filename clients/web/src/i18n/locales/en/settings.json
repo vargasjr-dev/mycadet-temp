@@ -1332,7 +1332,7 @@
     "enable": "Enable notifications"
   },
   "activity": {
-    "title": "Monitoring",
+    "title": "Activity",
     "allConversations": "All conversations",
     "conversationTools": "Tool calls in this conversation",
     "description": "Recent tool calls, newest first. Open a call to see its input and result preview.",

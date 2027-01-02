@@ -1323,7 +1323,7 @@
     "enable": "啟用通知"
   },
   "activity": {
-    "title": "監控",
+    "title": "活動",
     "allConversations": "所有對話",
     "conversationTools": "此對話中的工具呼叫",
     "description": "最近的工具呼叫，最新的在前。展開呼叫即可查看輸入和結果預覽。",

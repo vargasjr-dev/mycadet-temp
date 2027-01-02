@@ -157,7 +157,7 @@ export function listInvokedToolNames(): string[] {
     .map((row) => row.toolName);
 }
 
-const log = getLogger("audit-log");
+const log = getLogger("tool-usage-store");
 
 /**
  * Delete tool invocation records older than the specified number of

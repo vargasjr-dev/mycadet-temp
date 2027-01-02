@@ -5,23 +5,23 @@ import { getSqlite } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { BadRequestError } from "./errors.js";
 import {
-  monitoringToolsResponseSchema,
+  activityToolsResponseSchema,
   ROUTES,
-} from "./monitoring-tools-routes.js";
+} from "./activity-tools-routes.js";
 
 const NOW = 1_800_000_000_000;
 
-function monitoringTools() {
-  const route = ROUTES.find((r) => r.operationId === "monitoring_tools");
+function activityTools() {
+  const route = ROUTES.find((r) => r.operationId === "activity_tools");
   if (!route) {
-    throw new Error("no monitoring_tools route");
+    throw new Error("no activity_tools route");
   }
   return route;
 }
 
 async function list(queryParams: Record<string, string> = {}) {
-  return monitoringToolsResponseSchema.parse(
-    await monitoringTools().handler({ queryParams }),
+  return activityToolsResponseSchema.parse(
+    await activityTools().handler({ queryParams }),
   );
 }
 
@@ -46,9 +46,9 @@ beforeEach(() => {
   getSqlite().run("DELETE FROM tool_invocations");
 });
 
-describe("monitoring_tools", () => {
+describe("activity_tools", () => {
   test("the app can read it, not only the local CLI", () => {
-    expect(monitoringTools().policy?.allowedPrincipalTypes).toContain("actor");
+    expect(activityTools().policy?.allowedPrincipalTypes).toContain("actor");
   });
 
   test("redacts legacy inputs and error results before returning them", async () => {

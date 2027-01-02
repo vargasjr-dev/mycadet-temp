@@ -276,7 +276,7 @@ function ActivityRow({
               {" · "}
               <Link
                 className="underline underline-offset-2"
-                to={routes.settings.monitoringForConversation(
+                to={routes.settings.activityForConversation(
                   invocation.conversationId,
                 )}
               >

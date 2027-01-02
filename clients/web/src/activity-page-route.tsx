@@ -12,8 +12,8 @@ import {
 } from "@/domains/settings/activity/use-tool-activity";
 import { ToolActivityView } from "@/domains/settings/activity/tool-activity-view";
 
-/** Settings → Monitoring: every tool call the assistant made. */
-export function MonitoringPage() {
+/** Settings → Activity: every tool call the assistant made. */
+export function ActivityPage() {
   const assistantId = useActiveAssistantId();
   if (!assistantId) {
     return null;
@@ -34,7 +34,7 @@ function ActivityContent({ assistantId }: { assistantId: string }) {
       {conversationId && (
         <div className="mb-4 flex items-center gap-3">
           <Link
-            to={routes.settings.monitoring}
+            to={routes.settings.activity}
             className="shrink-0 text-body-small-default underline"
           >
             {t("activity.allConversations")}

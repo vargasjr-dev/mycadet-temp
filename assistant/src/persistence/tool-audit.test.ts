@@ -47,6 +47,26 @@ describe("tool audit terminals", () => {
     getDb().delete(toolInvocations).run();
   });
 
+  test("keeps execution errors separate from permission and plain text previews", () => {
+    recordToolExecuted({
+      conversationId: "conv-audit",
+      toolName: "file_read",
+      input: {},
+      resultContent: "File missing",
+      resultBytes: 12,
+      isError: true,
+      decision: "allow",
+      riskLevel: "low",
+      durationMs: 12,
+      attribution: null,
+    });
+    expect(readRows()[0]).toMatchObject({
+      result: "File missing",
+      decision: "allow",
+      isError: true,
+    });
+  });
+
   test("records executed rows with truncated output", () => {
     recordToolExecuted({
       conversationId: "conv-audit",

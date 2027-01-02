@@ -1,5 +1,5 @@
 /**
- * Settings → Monitoring over the real query hook, with the assistant stubbed at
+ * Settings → Activity over the real query hook, with the assistant stubbed at
  * the daemon client's `fetch`.
  */
 
@@ -20,7 +20,7 @@ import { client as daemonClient } from "@/generated/daemon/client.gen";
 import type { ToolActivity } from "@/domains/settings/activity/use-tool-activity";
 import { useResolvedAssistantStore } from "@/stores/resolved-assistant-store";
 
-import { MonitoringPage } from "./monitoring-page-route";
+import { ActivityPage } from "./activity-page-route";
 
 function makeActivity(overrides: Partial<ToolActivity> = {}): ToolActivity {
   return {
@@ -103,13 +103,13 @@ function renderPage() {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <MonitoringPage />
+        <ActivityPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-describe("MonitoringPage", () => {
+describe("ActivityPage", () => {
   test("lists tool calls with their outcome and conversation", async () => {
     renderPage();
     expect(await screen.findByText("bash")).toBeTruthy();

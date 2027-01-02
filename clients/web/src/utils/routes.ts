@@ -192,9 +192,9 @@ export const routes = {
     voice: r("/assistant/settings/voice"),
     sounds: r("/assistant/settings/sounds"),
     usage: SETTINGS_USAGE_PATH,
-    monitoring: r("/assistant/settings/monitoring"),
-    monitoringForConversation: (id: string) =>
-      `/assistant/settings/monitoring?conversationId=${encodeURIComponent(id)}`,
+    activity: r("/assistant/settings/activity"),
+    activityForConversation: (id: string) =>
+      `/assistant/settings/activity?conversationId=${encodeURIComponent(id)}`,
     usageForSchedule: (scheduleId: string) => {
       const params = new URLSearchParams({
         range: "7d",

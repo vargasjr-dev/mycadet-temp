@@ -100,7 +100,7 @@ import { ROUTES as MCP_AUTH_ROUTES } from "./mcp-auth-routes.js";
 import { ROUTES as MESSAGES_LEXICAL_ROUTES } from "./messages-lexical-routes.js";
 import { ROUTES as MIGRATION_ROLLBACK_ROUTES } from "./migration-rollback-routes.js";
 import { ROUTES as MONITORING_ROUTES } from "./monitoring-routes.js";
-import { ROUTES as MONITORING_TOOLS_ROUTES } from "./monitoring-tools-routes.js";
+import { ROUTES as ACTIVITY_TOOLS_ROUTES } from "./activity-tools-routes.js";
 import { ROUTES as NOTIFICATION_ROUTES } from "./notification-routes.js";
 import { ROUTES as OAUTH_APPS_ROUTES } from "./oauth-apps.js";
 import { ROUTES as OAUTH_COMMANDS_ROUTES } from "./oauth-commands-routes.js";
@@ -257,7 +257,7 @@ export const ROUTES: RouteDefinition[] = [
   ...RECORDING_ROUTES,
   ...RENAME_CONVERSATION_ROUTES,
   ...MONITORING_ROUTES,
-  ...MONITORING_TOOLS_ROUTES,
+  ...ACTIVITY_TOOLS_ROUTES,
   ...RETROSPECTIVE_ROUTES,
   ...SCHEDULE_ROUTES,
   ...SCHEDULE_WORKER_ROUTES,

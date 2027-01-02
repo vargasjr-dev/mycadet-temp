@@ -1,12 +1,12 @@
 import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
 
-import { monitoringToolsGet } from "@/generated/daemon/sdk.gen";
+import { activityToolsGet } from "@/generated/daemon/sdk.gen";
 import type {
-  MonitoringToolsGetData,
-  MonitoringToolsGetResponse,
+  ActivityToolsGetData,
+  ActivityToolsGetResponse,
 } from "@/generated/daemon/types.gen";
 
-export type ToolActivity = MonitoringToolsGetResponse["invocations"][number];
+export type ToolActivity = ActivityToolsGetResponse["invocations"][number];
 export type ToolActivityOutcome = ToolActivity["outcome"];
 
 export interface ToolActivityFilter {
@@ -23,15 +23,15 @@ function toolActivityQueryOptions(
 ) {
   return infiniteQueryOptions({
     queryKey: ["toolActivity", assistantId, filter],
-    queryFn: async ({ pageParam }): Promise<MonitoringToolsGetResponse> => {
-      const query: MonitoringToolsGetData["query"] = {
+    queryFn: async ({ pageParam }): Promise<ActivityToolsGetResponse> => {
+      const query: ActivityToolsGetData["query"] = {
         limit: PAGE_SIZE,
         conversationId: filter.conversationId,
         ...(pageParam ? { before: pageParam } : {}),
         ...(filter.toolName ? { toolName: filter.toolName } : {}),
         ...(filter.outcome ? { outcome: filter.outcome } : {}),
       };
-      const { data } = await monitoringToolsGet({
+      const { data } = await activityToolsGet({
         path: { assistant_id: assistantId },
         query,
         throwOnError: true,

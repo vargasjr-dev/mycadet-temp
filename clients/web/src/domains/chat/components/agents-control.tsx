@@ -133,7 +133,7 @@ export function AgentsControl({
         {conversationId && (
           <Link
             className="border-t border-[var(--border-base)] px-2 pt-2 text-body-small-default text-[var(--content-secondary)] hover:underline"
-            to={routes.settings.monitoringForConversation(conversationId)}
+            to={routes.settings.activityForConversation(conversationId)}
             onClick={() => setOpen(false)}
           >
             {settings("activity.conversationTools")}

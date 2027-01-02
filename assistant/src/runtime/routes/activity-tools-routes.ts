@@ -36,7 +36,7 @@ const invocationSchema = z.object({
   model: z.string().nullable(),
 });
 
-export const monitoringToolsResponseSchema = z.object({
+export const activityToolsResponseSchema = z.object({
   invocations: z.array(invocationSchema).describe("Tool invocation records"),
   nextCursor: z
     .string()
@@ -81,7 +81,7 @@ function preview(raw: string, input = false): string {
   }
 }
 
-function handleMonitoringTools({ queryParams }: RouteHandlerArgs) {
+function handleActivityTools({ queryParams }: RouteHandlerArgs) {
   const limitRaw = queryParams?.limit;
   const parsed = limitRaw !== undefined ? parseInt(limitRaw, 10) : NaN;
   const limit = Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_LIMIT;
@@ -118,8 +118,8 @@ function handleMonitoringTools({ queryParams }: RouteHandlerArgs) {
 
 export const ROUTES: RouteDefinition[] = [
   {
-    operationId: "monitoring_tools",
-    endpoint: "monitoring/tools",
+    operationId: "activity_tools",
+    endpoint: "activity/tools",
     method: "GET",
     policy: {
       requiredScopes: ["settings.read"],
@@ -127,7 +127,7 @@ export const ROUTES: RouteDefinition[] = [
     },
     summary: "List recent tool invocations",
     description: "Recent tool calls with redacted previews, newest first.",
-    tags: ["monitoring"],
+    tags: ["activity"],
     queryParams: [
       {
         name: "limit",
@@ -157,7 +157,7 @@ export const ROUTES: RouteDefinition[] = [
           "Only calls that ran, failed while running, or were blocked before running",
       },
     ],
-    responseBody: monitoringToolsResponseSchema,
-    handler: handleMonitoringTools,
+    responseBody: activityToolsResponseSchema,
+    handler: handleActivityTools,
   },
 ];
