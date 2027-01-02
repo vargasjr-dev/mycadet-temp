@@ -916,7 +916,7 @@ export class ToolApprovalHandler {
     if (!tool) {
       const allowedToolNames = context.allowedToolNames;
       // List every registered tool. Tools that need an external resolver
-      // (computer-use, ui-surface, etc.) now return a structured error
+      // (ui-surface, etc.) now return a structured error
       // from their `execute()` when no resolver is connected, rather than
       // being filtered out here — listing them surfaces a clearer path
       // than hiding their names entirely.

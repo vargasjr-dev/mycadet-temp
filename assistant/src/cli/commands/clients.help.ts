@@ -31,7 +31,7 @@ function hostCapabilityMatrix(): string {
 
 export const clientsHelp: CliCommandHelp = {
   name: "clients",
-  description: "Discover and manage connected clients",
+  description: "Discover clients and run shell or desktop actions",
   helpText: `
 Clients are the applications currently connected to the assistant -
 macOS, Windows or Linux desktop, iOS, Android, web, Chrome extension,
@@ -58,6 +58,12 @@ Examples:
   $ assistant clients history                          Recent connection sessions and flaps
   $ assistant clients disconnect <clientId>            Force-disconnect a client`,
   subcommands: [
+    {
+      name: "exec",
+      args: "<client> <action> [args...]",
+      description: "Run a shell or desktop action on a client",
+      options: [{ flags: "--json", description: "Print JSON" }],
+    },
     {
       name: "list",
       description: "List all currently connected clients",

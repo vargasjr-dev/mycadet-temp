@@ -1680,12 +1680,12 @@ describe("message route integration", () => {
     });
   });
 
-  // A turn clears `preactivatedSkillIds` when it ends, so the per-turn host-proxy
+  // The per-turn host-proxy
   // setup has to run for whichever turn this send actually drives. Under
   // `interrupt-on-send` that is a replacement turn on a conversation that was busy
   // when the request arrived, and a setup keyed on "was idle on arrival" would
-  // hand a host-capable macOS client a turn with no `computer-use` tool.
-  describe("host-proxy preactivation across an interrupt", () => {
+  // hand a host-capable macOS client a turn with no desktop proxy.
+  describe("host-proxy attachment across an interrupt", () => {
     /** A conversation mid-turn whose abort releases the lock, as a loop does. */
     function busyConversation(conversationId: string): FakeConversation {
       const conv = getOrCreateFakeConversation(conversationId);
@@ -1734,7 +1734,7 @@ describe("message route integration", () => {
       );
     }
 
-    test("the replacement turn gets the proxies and the skill preactivation", async () => {
+    test("the replacement turn gets the desktop proxy without skill preactivation", async () => {
       // `macos` natively supports `host_cu`, so the real attachment gate says
       // yes to it without a connected client to stand in for.
       const conversationKey = `macos-interrupt-${crypto.randomUUID()}`;
@@ -1757,17 +1757,8 @@ describe("message route integration", () => {
       // The response lands before the handover: the abort, the wait for the turn
       // to release and finalize, the repair and the dispatch all run off the
       // request, so the per-turn setup arrives shortly after the 202.
-      await waitFor(() =>
-        conv.preactivatedSkillIds?.length
-          ? conv.preactivatedSkillIds
-          : undefined,
-      );
-
-      // The natively supported capabilities only. Pointing (`host_cu_annotate`)
-      // is absent by design: it is negotiated on a client's connection rather
-      // than implied by the interface, and this turn has no connected client
-      // advertising it.
-      expect(conv.preactivatedSkillIds ?? []).toEqual(["computer-use"]);
+      await waitFor(() => conv.hostCuProxy);
+      expect(conv.preactivatedSkillIds ?? []).not.toContain("computer-use");
       expect(conv.hostCuProxy).toBeDefined();
     });
 

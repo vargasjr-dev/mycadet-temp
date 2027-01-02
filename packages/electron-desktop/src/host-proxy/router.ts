@@ -157,6 +157,16 @@ export function dispatchMessage(
     return;
   }
 
+  // Ignore misrouted requests and cancels without replying for another device.
+  if (
+    (route.kind === "host_cu" || route.kind === "host_bash") &&
+    message.targetClientId !== undefined &&
+    message.targetClientId !==
+      requireRuntime().posterClientHeaders()["X-Cadet-Client-Id"]
+  ) {
+    return;
+  }
+
   const executor = executors.get(route.kind);
 
   if (executor) {

@@ -25,7 +25,7 @@ import { parseToolManifestFile } from "../../skills/tool-manifest.js";
 import { computeSkillVersionHash } from "../../skills/version-hash.js";
 import { getWorkspaceDirDisplay } from "../../util/layout.js";
 import { getLogger } from "../../util/logger.js";
-import { supportsClientOsForSkillTool } from "../client-os.js";
+import { supportsClientOs } from "../client-os.js";
 import { RiskLevel } from "../tool-types.js";
 import type {
   ToolContext,
@@ -80,19 +80,11 @@ function loadToolManifest(
  */
 function formatToolSchemas(
   manifest: SkillToolManifest,
-  context: Pick<
-    ToolContext,
-    "clientOs" | "transportInterface" | "sourceActorPrincipalId" | "trustClass"
-  >,
+  context: Pick<ToolContext, "clientOs">,
   childSkillName?: string,
 ): string | undefined {
   const tools = manifest.tools.filter((tool) =>
-    supportsClientOsForSkillTool(tool.supported_client_os, tool.name, {
-      trustClass: context.trustClass,
-      clientOs: context.clientOs,
-      transportInterface: context.transportInterface,
-      sourceActorPrincipalId: context.sourceActorPrincipalId,
-    }),
+    supportsClientOs(tool.supported_client_os, context.clientOs),
   );
   if (tools.length === 0) {
     return undefined;

@@ -22,7 +22,6 @@ describe("resolveExecutionTarget", () => {
 
   test("falls back to the name heuristic when no manifest target is set", () => {
     expect(resolveExecutionTarget({ name: "host_bash" })).toBe("host");
-    expect(resolveExecutionTarget({ name: "computer_use_click" })).toBe("host");
   });
 
   test("defaults to sandbox for an unknown, non-host name", () => {

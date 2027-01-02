@@ -22,7 +22,7 @@ export function resolveExecutionTarget(
   if (tool.executionTarget) {
     return tool.executionTarget;
   }
-  if (tool.name.startsWith("host_") || tool.name.startsWith("computer_use_")) {
+  if (tool.name.startsWith("host_")) {
     return "host";
   }
   return "sandbox";

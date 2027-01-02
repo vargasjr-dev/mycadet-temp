@@ -63,7 +63,6 @@ import {
   type SlashContext,
 } from "./conversation-slash.js";
 import { getModelInfo } from "./handlers/config-model.js";
-import { preactivateHostProxySkills } from "./host-proxy-preactivation.js";
 import { UserMessageAttachment } from "./message-types/shared.js";
 import { buildTransportHints } from "./transport-hints.js";
 import { sameTrustIdentity, type TrustContext } from "./trust-context-types.js";
@@ -672,7 +671,7 @@ async function drainSingleMessage(
   }
 
   // Reset per-turn preactivation so a prior iteration (e.g. an unknown-slash
-  // from a desktop source that skips runAgentLoop) can't leak CU preactivation
+  // from a desktop source that skips runAgentLoop) can't leak skill preactivation
   // into the next queued message.
   conversation.preactivatedSkillIds = undefined;
 
@@ -724,24 +723,13 @@ async function drainSingleMessage(
   conversation.currentTurnAuthContext = next.authContext;
   conversation.currentTurnSourceActorPrincipalId = next.sourceActorPrincipalId;
 
-  // Re-attach and re-preactivate host-proxy skills for interactive turns.
-  // The dequeue path reset `preactivatedSkillIds` above; without these
-  // re-adds the relevant skill tools won't be projected to the LLM for
-  // queued messages 2+. Also instantiates proxies that may not have been
-  // present when the message was first enqueued (e.g. a macOS client
-  // connects between enqueue and drain). Mirrors the per-message block in
-  // `conversation-routes.ts` / `process-message.ts`.
+  // A client may have connected since the message was enqueued.
   if (next.isInteractive !== false) {
     const interfaceCtx =
       queuedInterfaceCtx ?? conversation.getTurnInterfaceContext();
     const sourceInterface = interfaceCtx?.userMessageInterface;
     const sourceActorPrincipalId = next.sourceActorPrincipalId;
     conversation.ensureHostProxiesForTurn(
-      sourceInterface,
-      sourceActorPrincipalId,
-    );
-    preactivateHostProxySkills(
-      conversation,
       sourceInterface,
       sourceActorPrincipalId,
     );
@@ -1314,7 +1302,7 @@ async function drainBatch(
   // environment.
   const head = batch[0];
 
-  // Reset per-turn preactivation so a prior iteration can't leak CU
+  // Reset per-turn preactivation so a prior iteration can't leak skill
   // preactivation into this batched turn.
   conversation.preactivatedSkillIds = undefined;
 
@@ -1358,7 +1346,7 @@ async function drainBatch(
   conversation.currentTurnAuthContext = head.authContext;
   conversation.currentTurnSourceActorPrincipalId = head.sourceActorPrincipalId;
 
-  // Re-attach and re-preactivate host-proxy skills for interactive turns.
+  // Re-attach host proxies for interactive turns.
   // Mirrors the single-message path exactly — sourced from `head`.
   if (head.isInteractive !== false) {
     const interfaceCtx =
@@ -1366,11 +1354,6 @@ async function drainBatch(
     const sourceInterface = interfaceCtx?.userMessageInterface;
     const sourceActorPrincipalId = head.sourceActorPrincipalId;
     conversation.ensureHostProxiesForTurn(
-      sourceInterface,
-      sourceActorPrincipalId,
-    );
-    preactivateHostProxySkills(
-      conversation,
       sourceInterface,
       sourceActorPrincipalId,
     );

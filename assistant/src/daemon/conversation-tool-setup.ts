@@ -12,7 +12,6 @@ import { supportsHostProxy } from "../channels/types.js";
 import { getIsCloud } from "../config/env-registry.js";
 import { getConfig } from "../config/loader.js";
 import { isMemoryEnabled } from "../config/memory-v3-gate.js";
-import { canUseVirtualDesktop } from "../desktop/virtual-desktop-feature.js";
 import { supportsChannelReaction } from "../messaging/providers/index.js";
 import type { PermissionPrompter } from "../permissions/prompter.js";
 import type { SecretPrompter } from "../permissions/secret-prompter.js";
@@ -26,7 +25,7 @@ import { getAllDefaultPluginNames } from "../plugins/defaults/main.js";
 import { isPluginDisabled } from "../plugins/disabled-state.js";
 import type { Message } from "../providers/types.js";
 import { registerConversationSender } from "../tools/browser/browser-screencast.js";
-import { supportsClientOsForSkillTool } from "../tools/client-os.js";
+import { supportsClientOs } from "../tools/client-os.js";
 import type { ToolExecutor } from "../tools/executor.js";
 import {
   getAllPluginToolDefinitions,
@@ -78,10 +77,7 @@ import {
 } from "./doordash-steps.js";
 import { runPostExecutionSideEffects } from "./tool-side-effects.js";
 import { FALLBACK_TURN_TRUST, resolveTrustClass } from "./trust-context.js";
-import {
-  virtualDesktopContext,
-  type VirtualDesktopSource,
-} from "./virtual-desktop-context.js";
+import { type VirtualDesktopSource } from "./virtual-desktop-context.js";
 
 const log = getLogger("conversation-tool-setup");
 
@@ -181,7 +177,7 @@ export function getEffectiveEnabledPluginSet(conv: {
  * (`subagentDenySideEffects`). This is a strict fail-safe allowlist
  * of tools known to be read-only. Everything else is refused, because:
  * - A side-effect denylist is inherently incomplete — low-risk core mutators
- *   (`remember`, `notify_parent`, `computer_use_*`, `delete_memory_page`, …) are
+ *   (`remember`, `notify_parent`, `delete_memory_page`, …) are
  *   not on the core side-effect name list.
  * - `defaultRiskLevel` on skill/MCP/plugin/workspace tools is an author-asserted
  *   permission band, NOT a read-only guarantee; a "low" sandbox extension tool
@@ -633,10 +629,7 @@ const UI_SURFACE_TOOL_NAMES = new Set(["ui_show", "ui_update", "ui_dismiss"]);
  * `host_browser`) only see the host tools their interface can actually
  * service.
  *
- * Note: there is no `host_cu` tool exposed via the tool gating layer today;
- * computer-use is preactivated as a skill and projected through the skill
- * tools path. Only host tools that flow through the per-capability gate
- * need entries here.
+ * Computer use is routed by clients exec outside the model tool list.
  */
 export const HOST_TOOL_TO_CAPABILITY = new Map<string, HostProxyCapability>([
   ["host_bash", "host_bash"],
@@ -672,9 +665,7 @@ export const HOST_TOOL_NAMES = new Set(HOST_TOOL_TO_CAPABILITY.keys());
  *   exposure with same-actor guard at proxy dispatch and result route)
  *
  * Exclusions:
- * - host_cu: not in HOST_TOOL_TO_CAPABILITY (skill-routed).
- *   Their cross-client exposure is handled at the skill preactivation layer
- *   via `preactivateHostProxySkills` — see host-proxy-preactivation.ts.
+ * - host_cu is checked by clients exec at dispatch.
  */
 const CROSS_CLIENT_EXPOSED_CAPABILITIES = new Set<HostProxyCapability>([
   "host_bash",
@@ -753,13 +744,7 @@ function isToolSupportedOnClientOs(
   if (!supportedClientOs) {
     return true;
   }
-  const { clientOs, transportInterface } = resolveTurnClientOs(ctx);
-  return supportsClientOsForSkillTool(supportedClientOs, name, {
-    clientOs,
-    transportInterface,
-    sourceActorPrincipalId: ctx.getTurnActorPrincipalId?.(),
-    trustClass: virtualDesktopContext(ctx).trustClass,
-  });
+  return supportsClientOs(supportedClientOs, resolveTurnClientOs(ctx).clientOs);
 }
 
 /**
@@ -1173,9 +1158,6 @@ export function createResolveToolsCallback(
     const effectivePreactivated = [
       ...DEFAULT_PREACTIVATED_SKILL_IDS,
       ...(ctx.preactivatedSkillIds ?? []),
-      ...(canUseVirtualDesktop(virtualDesktopContext(ctx))
-        ? ["computer-use"]
-        : []),
     ];
     const projection = projectSkillTools(history, {
       preactivatedSkillIds: effectivePreactivated,
