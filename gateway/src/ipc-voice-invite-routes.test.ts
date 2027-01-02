@@ -2,8 +2,7 @@
  * Tests for the voice-invite IPC routes (ipc/invite-handlers.ts):
  * `get_active_voice_invite` (detection with/without an invite, expired
  * filtering) and `redeem_voice_invite` (success / already_member / generic
- * failure / double-redeem), including the best-effort `invite_redeemed`
- * daemon info-mirror event on success.
+ * failure / double-redeem), including the best-effort channel mirror.
  *
  * The gateway DB is real (shared test preload); the assistant DB mirror and
  * the daemon IPC client are mocked so tests never touch the assistant socket.
@@ -28,15 +27,7 @@ import {
   sendRequest,
 } from "./__tests__/helpers/ipc-newline-client.js";
 
-// The engine's ACL side effect dual-writes an assistant-DB info mirror over
-// IPC; stub it so tests never touch a socket.
-mock.module("./db/assistant-db-proxy.js", () => ({
-  assistantDbQuery: async () => [],
-  assistantDbRun: async () => {},
-}));
-
-// Capture the best-effort invite_redeemed daemon event instead of dialing
-// the assistant socket.
+// Capture the verified-channel mirror write without dialing the Assistant.
 let ipcCallAssistantCalls: Array<{ method: string; body: unknown }> = [];
 // Spread the actual module so the real IpcHandlerError/IpcTransportError
 // classes (and untouched exports like ipcSuggestTrustRule) stay importable by
@@ -198,7 +189,7 @@ describe("voice invite IPC routes", () => {
     expect(res.error).toContain("Invalid params");
   });
 
-  test("redeem_voice_invite: success → outcome + invite_redeemed daemon event", async () => {
+  test("redeem_voice_invite: success → outcome and one channel mirror write", async () => {
     seedContact("Curated Name");
     const inviteId = seedVoiceInvite();
 
@@ -223,19 +214,19 @@ describe("voice invite IPC routes", () => {
     expect(inviteRow(inviteId).useCount).toBe(1);
     expect(inviteRow(inviteId).status).toBe("redeemed");
 
-    // The redemption fires the identity-mirror upsert (contacts_mirror_*) and
-    // the best-effort invite_redeemed daemon event, both over the same client.
-    const redeemedEvents = ipcCallAssistantCalls.filter(
-      (c) => c.method === "invite_redeemed",
+    const writes = ipcCallAssistantCalls.filter(
+      (c) => c.method === "contacts_mirror_upsert_channel",
     );
-    expect(redeemedEvents).toHaveLength(1);
-    expect(redeemedEvents[0].body).toMatchObject({
-      inviteId,
-      result: "redeemed",
+    expect(writes).toHaveLength(1);
+    expect(writes[0].body).toMatchObject({
+      contactId: "c1",
+      type: "phone",
+      address: CALLER,
+      externalChatId: CALLER,
     });
   });
 
-  test("redeem_voice_invite: already_member → no consume, no daemon event", async () => {
+  test("redeem_voice_invite: already_member → no consume, no mirror write", async () => {
     seedContact();
     const now = Date.now();
     getGatewayDb()

@@ -4,7 +4,7 @@
  *  - A valid 6-digit code (or /start iv_<token> deep link) from a non-member
  *    is redeemed at the gateway: no forward, reply handed to the daemon's
  *    channel transport for the callback URL, gateway channel activated,
- *    daemon `invite_redeemed` info-mirror fired.
+ *    verified channel mirrored.
  *  - A bare 6-digit matching no invite falls through to normal forwarding.
  *  - Member senders and disabled channels are never intercepted.
  *  - A cross-channel code hit intercepts with the mismatch reply and
@@ -93,16 +93,6 @@ mock.module("./ipc/assistant-client.js", () => ({
   ...actualAssistantClient,
   ipcCallAssistant: (...args: Parameters<typeof ipcCallAssistantMock>) =>
     ipcCallAssistantMock(...args),
-}));
-
-// The redemption engine's ACL side effect dual-writes an assistant-DB info
-// mirror; stub it so tests never touch a socket. Mutable impls let tests
-// simulate a down assistant DB proxy.
-let assistantDbQueryImpl: () => Promise<unknown[]> = async () => [];
-let assistantDbRunImpl: () => Promise<void> = async () => {};
-mock.module("./db/assistant-db-proxy.js", () => ({
-  assistantDbQuery: () => assistantDbQueryImpl(),
-  assistantDbRun: () => assistantDbRunImpl(),
 }));
 
 await import("./__tests__/test-preload.js");
@@ -204,8 +194,6 @@ beforeEach(async () => {
   interceptResult = { intercepted: false };
   assistantMirrorDown = false;
   replyDeliveryFails = false;
-  assistantDbQueryImpl = async () => [];
-  assistantDbRunImpl = async () => {};
 });
 
 afterEach(() => {
@@ -214,7 +202,7 @@ afterEach(() => {
 });
 
 describe("handle-inbound invite redemption intercept", () => {
-  test("valid 6-digit code from a non-member: redeems, replies, does not forward, fires invite_redeemed", async () => {
+  test("valid 6-digit code from a non-member: redeems, replies, does not forward, mirrors the channel once", async () => {
     seedContact("c1");
     const inviteId = seedInvite();
 
@@ -246,15 +234,15 @@ describe("handle-inbound invite redemption intercept", () => {
     expect(channel?.status).toBe("active");
     expect(channel?.verifiedVia).toBe("invite");
 
-    // Daemon info-mirror fired best-effort with the outcome.
-    const mirror = ipcCalls.find((c) => c.method === "invite_redeemed");
-    expect(mirror).toBeDefined();
-    expect(mirror!.params!.body).toMatchObject({
-      inviteId,
+    const writes = ipcCalls.filter(
+      (c) => c.method === "contacts_mirror_upsert_channel",
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0].params!.body).toMatchObject({
       contactId: "c1",
-      sourceChannel: CHANNEL,
-      memberExternalUserId: "U_SENDER",
-      result: "redeemed",
+      channelId: channel?.id,
+      type: CHANNEL,
+      address: "U_SENDER",
     });
   });
 
@@ -367,7 +355,7 @@ describe("handle-inbound invite redemption intercept", () => {
     );
     expect(inviteRow(inviteId).useCount).toBe(0);
     expect(
-      ipcCalls.find((c) => c.method === "invite_redeemed"),
+      ipcCalls.find((c) => c.method === "contacts_mirror_upsert_channel"),
     ).toBeUndefined();
   });
 
@@ -387,7 +375,7 @@ describe("handle-inbound invite redemption intercept", () => {
     const channel = getGatewayDb().select().from(contactChannels).all()[0];
     expect(channel?.status).toBe("blocked");
     expect(
-      ipcCalls.find((c) => c.method === "invite_redeemed"),
+      ipcCalls.find((c) => c.method === "contacts_mirror_upsert_channel"),
     ).toBeUndefined();
   });
 

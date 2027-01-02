@@ -188,9 +188,6 @@ export const inviteRoutes: IpcRoute[] = [
     },
   },
   {
-    // Voice-code redemption through the gateway engine. The engine fires the
-    // best-effort `invite_redeemed` daemon info-mirror event on a real redeem
-    // (already_member consumed nothing, so there is nothing to mirror).
     method: INVITES_IPC_METHODS.redeemVoiceInvite,
     schema: RedeemVoiceInviteRequestSchema,
     handler: async (params?: Record<string, unknown>) => {

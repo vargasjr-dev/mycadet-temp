@@ -29,15 +29,7 @@ import {
   sendRequest,
 } from "./__tests__/helpers/ipc-newline-client.js";
 
-// The engine's ACL side effect dual-writes an assistant-DB info mirror over
-// IPC; stub it so tests never touch a socket.
-mock.module("./db/assistant-db-proxy.js", () => ({
-  assistantDbQuery: async () => [],
-  assistantDbRun: async () => {},
-}));
-
-// Capture the best-effort invite_redeemed daemon event instead of dialing
-// the assistant socket.
+// Capture the verified-channel mirror write without dialing the Assistant.
 let ipcCallAssistantCalls: Array<{ method: string; body: unknown }> = [];
 // Spread the actual module so the real IpcHandlerError/IpcTransportError
 // classes (and untouched exports like ipcSuggestTrustRule) stay importable by
@@ -167,11 +159,13 @@ describe("invites_redeem IPC route", () => {
     expect(result.invite.inviteCodeHash).toBeUndefined();
     expect(result.invite.voiceCodeHash).toBeUndefined();
 
-    // The canonical row was consumed and the daemon info-mirror event fired.
+    // The canonical row was consumed and the channel was mirrored once.
     expect(inviteRow(inviteId).useCount).toBe(1);
     expect(
-      ipcCallAssistantCalls.some((c) => c.method === "invite_redeemed"),
-    ).toBe(true);
+      ipcCallAssistantCalls.filter(
+        (c) => c.method === "contacts_mirror_upsert_channel",
+      ),
+    ).toHaveLength(1);
   });
 
   test("token redeem: unknown token → 400 invalid_token, nothing consumed", async () => {
@@ -208,8 +202,10 @@ describe("invites_redeem IPC route", () => {
     });
     expect(inviteRow(inviteId).useCount).toBe(1);
     expect(
-      ipcCallAssistantCalls.some((c) => c.method === "invite_redeemed"),
-    ).toBe(true);
+      ipcCallAssistantCalls.filter(
+        (c) => c.method === "contacts_mirror_upsert_channel",
+      ),
+    ).toHaveLength(1);
   });
 
   test("voice redeem: wrong code → 400 generic invalid_or_expired, nothing consumed", async () => {
@@ -226,7 +222,9 @@ describe("invites_redeem IPC route", () => {
     expect(res.statusCode).toBe(400);
     expect(inviteRow(inviteId).useCount).toBe(0);
     expect(
-      ipcCallAssistantCalls.some((c) => c.method === "invite_redeemed"),
+      ipcCallAssistantCalls.some(
+        (c) => c.method === "contacts_mirror_upsert_channel",
+      ),
     ).toBe(false);
   });
 
@@ -261,7 +259,9 @@ describe("invites_redeem IPC route", () => {
     expect(inviteRow(inviteId).useCount).toBe(0);
     // Nothing consumed → nothing to mirror.
     expect(
-      ipcCallAssistantCalls.some((c) => c.method === "invite_redeemed"),
+      ipcCallAssistantCalls.some(
+        (c) => c.method === "contacts_mirror_upsert_channel",
+      ),
     ).toBe(false);
   });
 });

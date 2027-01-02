@@ -6,7 +6,7 @@
  * atomic double-redeem, and the ACL side effect on the gateway DB.
  *
  * The gateway DB is real (shared test preload); the assistant DB mirror is
- * mocked out — it is a best-effort info mirror and not under test here.
+ * captured at the IPC boundary to verify the best-effort channel write.
  */
 
 import {
@@ -21,24 +21,7 @@ import {
 
 import { sql } from "drizzle-orm";
 
-// The engine's ACL side effect (upsertVerifiedContactChannel) dual-writes an
-// assistant-DB info mirror over IPC; stub it so tests never touch a socket.
-// The impls are mutable so tests can simulate a down/failing mirror. Spread
-// the actual module so untouched exports (assistantDbExec) stay importable
-// by later-loaded files when suites share a bun process.
-let assistantDbQueryImpl: () => Promise<unknown[]> = async () => [];
-let assistantDbRunImpl: () => Promise<void> = async () => {};
-const actualAssistantDbProxy = await import("./db/assistant-db-proxy.js");
-mock.module("./db/assistant-db-proxy.js", () => ({
-  ...actualAssistantDbProxy,
-  assistantDbQuery: () => assistantDbQueryImpl(),
-  assistantDbRun: () => assistantDbRunImpl(),
-}));
-
-// Capture the best-effort invite_redeemed daemon event (fired by the engine
-// on every real redeem) instead of dialing the assistant socket. Spread the
-// actual module so the real IpcHandlerError/IpcTransportError classes (and
-// untouched exports) stay importable by later-loaded files.
+// Capture the verified-channel mirror write without dialing the Assistant.
 let ipcCallAssistantCalls: Array<{ method: string; body: unknown }> = [];
 // When true, the identity-mirror channel upsert fails (a down daemon mid-bind)
 // while every other IPC still acks; the invite path tolerates this softly.
@@ -100,15 +83,15 @@ beforeEach(() => {
   db.delete(ingressInvites).run();
   db.delete(contactChannels).run();
   db.delete(contacts).run();
-  assistantDbQueryImpl = async () => [];
-  assistantDbRunImpl = async () => {};
   identityLookupImpl = async () => null;
   ipcCallAssistantCalls = [];
   mirrorUpsertThrows = false;
 });
 
-function inviteRedeemedEvents() {
-  return ipcCallAssistantCalls.filter((c) => c.method === "invite_redeemed");
+function channelMirrorWrites() {
+  return ipcCallAssistantCalls.filter(
+    (c) => c.method === "contacts_mirror_upsert_channel",
+  );
 }
 
 afterAll(() => {
@@ -201,9 +184,14 @@ describe("redeemInviteByCode", () => {
     expect(channel?.verifiedVia).toBe("invite");
     expect(channel?.contactId).toBe("c1");
 
-    // The engine fires the daemon info-mirror event with the outcome verbatim.
-    expect(inviteRedeemedEvents()).toHaveLength(1);
-    expect(inviteRedeemedEvents()[0].body).toEqual(result.outcome);
+    expect(ipcCallAssistantCalls).toHaveLength(1);
+    expect(channelMirrorWrites()[0].body).toMatchObject({
+      contactId: "c1",
+      channelId: channel?.id,
+      type: CHANNEL,
+      address: "U_SENDER",
+      externalChatId: "chat-sender",
+    });
   });
 
   test("preserves the target contact's curated displayName in the outcome", async () => {
@@ -299,8 +287,8 @@ describe("redeemInviteByCode", () => {
     expect(result.outcome.result).toBe("already_member");
     expect(inviteRow(inviteId).useCount).toBe(0);
     expect(inviteRow(inviteId).status).toBe("active");
-    // Nothing consumed → no daemon info-mirror event.
-    expect(inviteRedeemedEvents()).toHaveLength(0);
+    // Nothing consumed → no channel mirror write.
+    expect(channelMirrorWrites()).toHaveLength(0);
   });
 
   test("already_member for a chatId-only caller: NO use consumed", async () => {
@@ -413,6 +401,7 @@ describe("redeemInviteByCode", () => {
     mirrorUpsertThrows = true;
 
     const result = await redeemInviteByCode({ code: CODE, ...IDENTITY });
+    expect(channelMirrorWrites()).toHaveLength(1);
     expect(result.status).toBe("redeemed");
     expect(gwChannel("U_SENDER")!.contactId).toBe("c1");
     expect(
@@ -596,12 +585,11 @@ describe("post-claim failure isolation", () => {
     identityLookupImpl = async () => {
       throw new Error("assistant IPC unavailable");
     };
-    assistantDbRunImpl = async () => {
-      throw new Error("assistant IPC unavailable");
-    };
+    mirrorUpsertThrows = true;
 
     const result = await redeemInviteByCode({ code: CODE, ...IDENTITY });
 
+    expect(channelMirrorWrites()).toHaveLength(1);
     expect(result.status).toBe("redeemed");
     if (result.status !== "redeemed") throw new Error("unreachable");
     expect(result.replyText).toBe("Welcome! You've been granted access.");
@@ -623,12 +611,11 @@ describe("post-claim failure isolation", () => {
       externalChatId: null,
       displayName: null,
     });
-    assistantDbRunImpl = async () => {
-      throw new Error("mirror UPDATE failed");
-    };
+    mirrorUpsertThrows = true;
 
     const result = await redeemInviteByCode({ code: CODE, ...IDENTITY });
 
+    expect(channelMirrorWrites()).toHaveLength(1);
     expect(result.status).toBe("redeemed");
     expect(inviteRow(inviteId).useCount).toBe(1);
     expect(gwChannel("U_SENDER")?.status).toBe("active");
@@ -675,7 +662,7 @@ describe("post-claim failure isolation", () => {
     expect(result.status).toBe("failed");
     expect(inviteRow(inviteId).useCount).toBe(1);
     expect(gwChannel("U_SENDER")).toBeUndefined();
-    expect(inviteRedeemedEvents()).toHaveLength(0);
+    expect(channelMirrorWrites()).toHaveLength(0);
   });
 });
 
