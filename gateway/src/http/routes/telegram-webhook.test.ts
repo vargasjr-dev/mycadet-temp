@@ -1,4 +1,5 @@
 import { describe, it, expect, mock, beforeEach } from "bun:test";
+import type { HandleInboundOptions } from "../../handlers/handle-inbound.js";
 import type { CredentialCache } from "../../credential-cache.js";
 import { credentialKey } from "../../credential-key.js";
 
@@ -10,7 +11,7 @@ const callTelegramApiMock = mock(
 );
 const sendTelegramReplyMock = mock(() => Promise.resolve());
 const handleInboundMock = mock(
-  (_normalized: unknown, _options?: unknown) =>
+  (_normalized: unknown, _options?: HandleInboundOptions) =>
     Promise.resolve({ forwarded: true, rejected: false }),
 );
 const resetConversationMock = mock(() => Promise.resolve());
@@ -224,6 +225,31 @@ describe("telegram-webhook callback query acknowledgment", () => {
     });
     expect(sendTelegramReplyMock).not.toHaveBeenCalled();
   });
+
+  it.each(["/start iv_token", "123456"])(
+    "addresses the intercept reply to the inbound Telegram topic for %s",
+    async (text) => {
+      const body = JSON.stringify({
+        update_id: 315,
+        message: {
+          message_id: 13,
+          message_thread_id: 777,
+          text,
+          chat: { id: 42, type: "private" },
+          from: { id: 42, first_name: "Alice" },
+        },
+      });
+      await handleTelegramWebhook(postRequest(body));
+      await handleInboundMock.mock.calls[0]?.[1]?.sendInterceptReply?.(
+        "Verified",
+      );
+      expect(sendTelegramReplyMock).toHaveBeenCalledWith(
+        "42",
+        "Verified",
+        expect.objectContaining({ messageThreadId: "777" }),
+      );
+    },
+  );
 
   it("forwards /start with payload as channel command-intent metadata without sending ACK", async () => {
     const body = JSON.stringify({

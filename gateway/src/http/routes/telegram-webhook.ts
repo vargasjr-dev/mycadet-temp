@@ -394,6 +394,12 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
     configFile: caches?.configFile,
     ...threadOpts,
   };
+  const sendInterceptReply = (text: string) =>
+    sendTelegramReply(
+      normalized.message.conversationExternalId,
+      text,
+      replyOpts,
+    );
   const replyCallbackUrl = topicThreadId
     ? `${readSavedIngressPublicBaseUrl()}/deliver/telegram?${new URLSearchParams({ threadId: topicThreadId })}`
     : `${readSavedIngressPublicBaseUrl()}/deliver/telegram`;
@@ -456,6 +462,7 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
       const result = await handleInbound(normalized, {
         transportMetadata: buildTelegramTransportMetadata(),
         replyCallbackUrl,
+        sendInterceptReply,
         traceId,
         sourceMetadata: {
           commandIntent: {
@@ -689,6 +696,7 @@ export async function handleTelegramWebhook(req: Request): Promise<Response> {
       attachmentIds,
       transportMetadata: buildTelegramTransportMetadata(),
       replyCallbackUrl,
+      sendInterceptReply,
       traceId,
     });
 

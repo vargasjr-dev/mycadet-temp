@@ -2,8 +2,7 @@
  * Invite redemption intercept tests for `handle-inbound.ts`:
  *
  *  - A valid 6-digit code (or /start iv_<token> deep link) from a non-member
- *    is redeemed at the gateway: no forward, reply handed to the daemon's
- *    channel transport for the callback URL, gateway channel activated,
+ *    is redeemed at the gateway: no forward, reply sent by the Gateway, gateway channel activated,
  *    verified channel mirrored.
  *  - A bare 6-digit matching no invite falls through to normal forwarding.
  *  - Member senders and disabled channels are never intercepted.
@@ -15,8 +14,6 @@
  * assistant IPC, and assistant DB proxy are mocked.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-
-import { DELIVER_GATEWAY_REPLY_IPC_METHOD } from "@mycadet/gateway-client";
 
 import type { RuntimeInboundPayload } from "@mycadet/gateway-client";
 import type { RuntimeInboundResponse } from "./runtime/client.js";
@@ -39,8 +36,7 @@ let ipcCalls: { method: string; params?: Record<string, unknown> }[] = [];
 // Simulates a down assistant daemon for the identity mirror only: the typed
 // identity lookup + contacts_mirror_* writes throw; unrelated IPC still acks.
 let assistantMirrorDown = false;
-// Simulates the channel refusing the reply the daemon was asked to send.
-let replyDeliveryFails = false;
+const sendInterceptReply = mock(async (_text: string) => {});
 const ipcCallAssistantMock = mock(
   async (method: string, params?: Record<string, unknown>) => {
     ipcCalls.push({ method, params });
@@ -51,19 +47,9 @@ const ipcCallAssistantMock = mock(
     ) {
       throw new Error("assistant IPC unavailable");
     }
-    if (replyDeliveryFails && method === DELIVER_GATEWAY_REPLY_IPC_METHOD) {
-      throw new Error("provider send failed");
-    }
     return { ok: true };
   },
 );
-
-/** The replies handed to the daemon's channel transport, in order. */
-function replies(): Record<string, unknown>[] {
-  return ipcCalls
-    .filter((c) => c.method === DELIVER_GATEWAY_REPLY_IPC_METHOD)
-    .map((c) => c.params!.body as Record<string, unknown>);
-}
 
 mock.module("./runtime/client.js", () => ({
   CircuitBreakerOpenError: class CircuitBreakerOpenError extends Error {
@@ -111,10 +97,6 @@ const { bustGuardianIntegrityCache } =
 const CHANNEL = "telegram";
 const CODE = "123456";
 const TOKEN = "tok_raw_abc123";
-// The path the gateway's Telegram webhook builds, on a reserved host: a fetch
-// of this URL cannot reach a live service.
-const REPLY_URL = "http://gateway.invalid/deliver/telegram";
-
 function seedContact(id: string, role = "contact"): void {
   const now = Date.now();
   getGatewayDb()
@@ -193,7 +175,7 @@ beforeEach(async () => {
   forwardToRuntimeMock.mockClear();
   interceptResult = { intercepted: false };
   assistantMirrorDown = false;
-  replyDeliveryFails = false;
+  sendInterceptReply.mockClear();
 });
 
 afterEach(() => {
@@ -208,7 +190,7 @@ describe("handle-inbound invite redemption intercept", () => {
 
     const result = await handleInbound(makeEvent(), {
       ...ROUTING,
-      replyCallbackUrl: REPLY_URL,
+      sendInterceptReply,
     });
 
     expect(result.inviteIntercepted).toBe(true);
@@ -216,16 +198,8 @@ describe("handle-inbound invite redemption intercept", () => {
     expect(result.rejected).toBe(false);
     expect(forwardToRuntimeMock).toHaveBeenCalledTimes(0);
 
-    // The confirmation goes to the daemon's channel transport for the
-    // callback URL, addressed to the sender's chat (no pending reply text).
-    expect(result.inviteReplyText).toBeUndefined();
-    expect(replies()).toEqual([
-      {
-        callbackUrl: REPLY_URL,
-        chatId: "chat-sender",
-        text: "Welcome! You've been granted access.",
-        assistantId: "asst-1",
-      },
+    expect(sendInterceptReply.mock.calls).toEqual([
+      ["Welcome! You've been granted access."],
     ]);
 
     // Redemption landed: use consumed, gateway channel active.
@@ -249,13 +223,14 @@ describe("handle-inbound invite redemption intercept", () => {
   test("reply delivery failure after a successful claim: intercept stands, no forward", async () => {
     seedContact("c1");
     const inviteId = seedInvite();
-    replyDeliveryFails = true;
+    sendInterceptReply.mockRejectedValueOnce(new Error("provider send failed"));
 
     const result = await handleInbound(makeEvent(), {
       ...ROUTING,
-      replyCallbackUrl: REPLY_URL,
+      sendInterceptReply,
     });
 
+    expect(sendInterceptReply).toHaveBeenCalledTimes(1);
     // The claim + ACL side effect are committed; a failed reply send must not
     // surface as an error or fall through to normal forwarding.
     expect(result.inviteIntercepted).toBe(true);
@@ -266,7 +241,7 @@ describe("handle-inbound invite redemption intercept", () => {
     expect(channel?.status).toBe("active");
   });
 
-  test("without a replyCallbackUrl the reply text is surfaced on the result", async () => {
+  test("without a channel sender the reply text is surfaced on the result", async () => {
     seedContact("c1");
     seedInvite();
 
@@ -274,7 +249,7 @@ describe("handle-inbound invite redemption intercept", () => {
 
     expect(result.inviteIntercepted).toBe(true);
     expect(result.inviteReplyText).toBe("Welcome! You've been granted access.");
-    expect(replies()).toHaveLength(0);
+    expect(sendInterceptReply.mock.calls).toHaveLength(0);
   });
 
   test("/start iv_<token> deep link (commandIntent) redeems at the gateway", async () => {
@@ -291,7 +266,7 @@ describe("handle-inbound invite redemption intercept", () => {
       }),
       {
         ...ROUTING,
-        replyCallbackUrl: REPLY_URL,
+        sendInterceptReply,
         sourceMetadata: {
           commandIntent: { type: "start", payload: `iv_${TOKEN}` },
         },
@@ -345,12 +320,12 @@ describe("handle-inbound invite redemption intercept", () => {
 
     const result = await handleInbound(makeEvent(), {
       ...ROUTING,
-      replyCallbackUrl: REPLY_URL,
+      sendInterceptReply,
     });
 
     expect(result.inviteIntercepted).toBe(true);
     expect(forwardToRuntimeMock).toHaveBeenCalledTimes(0);
-    expect(replies()[0]!.text).toBe(
+    expect(sendInterceptReply.mock.calls[0]?.[0]).toBe(
       "This invite is not valid for this channel.",
     );
     expect(inviteRow(inviteId).useCount).toBe(0);
@@ -366,11 +341,13 @@ describe("handle-inbound invite redemption intercept", () => {
 
     const result = await handleInbound(makeEvent(), {
       ...ROUTING,
-      replyCallbackUrl: REPLY_URL,
+      sendInterceptReply,
     });
 
     expect(result.inviteIntercepted).toBe(true);
-    expect(replies()[0]!.text).toBe("This invite is no longer valid.");
+    expect(sendInterceptReply.mock.calls[0]?.[0]).toBe(
+      "This invite is no longer valid.",
+    );
     expect(inviteRow(inviteId).useCount).toBe(0);
     const channel = getGatewayDb().select().from(contactChannels).all()[0];
     expect(channel?.status).toBe("blocked");
@@ -386,7 +363,7 @@ describe("handle-inbound invite redemption intercept", () => {
 
     const result = await handleInbound(makeEvent(), {
       ...ROUTING,
-      replyCallbackUrl: REPLY_URL,
+      sendInterceptReply,
     });
 
     // The mirror is best-effort: the raw code must never reach the runtime
@@ -394,8 +371,10 @@ describe("handle-inbound invite redemption intercept", () => {
     expect(result.inviteIntercepted).toBe(true);
     expect(result.forwarded).toBe(false);
     expect(forwardToRuntimeMock).toHaveBeenCalledTimes(0);
-    expect(replies()).toHaveLength(1);
-    expect(replies()[0]!.text).toBe("Welcome! You've been granted access.");
+    expect(sendInterceptReply.mock.calls).toHaveLength(1);
+    expect(sendInterceptReply.mock.calls[0]?.[0]).toBe(
+      "Welcome! You've been granted access.",
+    );
 
     expect(inviteRow(inviteId).useCount).toBe(1);
     const channel = getGatewayDb().select().from(contactChannels).all()[0];
@@ -413,8 +392,11 @@ describe("handle-inbound invite redemption intercept", () => {
       pendingReplyText: "Verified!",
     };
 
-    const result = await handleInbound(makeEvent(), ROUTING);
-
+    const result = await handleInbound(makeEvent(), {
+      ...ROUTING,
+      sendInterceptReply,
+    });
+    expect(sendInterceptReply.mock.calls).toEqual([["Verified!"]]);
     expect(result.verificationIntercepted).toBe(true);
     expect(result.inviteIntercepted).toBeUndefined();
     expect(inviteRow(inviteId).useCount).toBe(0);

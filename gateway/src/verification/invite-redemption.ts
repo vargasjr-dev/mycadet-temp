@@ -33,7 +33,6 @@ import {
 } from "./contact-helpers.js";
 import { canonicalizeInboundIdentity } from "./identity.js";
 import { ensureInviteLive } from "./invite-liveness.js";
-import { deliverVerificationReply } from "./reply-delivery.js";
 
 const log = getLogger("invite-redemption");
 
@@ -513,8 +512,6 @@ export interface InviteRedemptionInterceptParams {
   actorChatId: string;
   actorDisplayName?: string;
   actorUsername?: string;
-  replyCallbackUrl?: string;
-  assistantId?: string;
   /** Resolved gateway trust verdict for the sender (gates to non-members). */
   trustVerdict?: TrustVerdict;
 }
@@ -524,8 +521,7 @@ export type InviteRedemptionInterceptResult =
   | {
       intercepted: true;
       outcome: "redeemed" | "already_member" | "failed";
-      /** Reply text when replyCallbackUrl was unavailable (e.g. email). */
-      pendingReplyText?: string;
+      pendingReplyText: string;
     };
 
 /**
@@ -553,8 +549,6 @@ export async function tryInviteRedemptionIntercept(
     actorChatId,
     actorDisplayName,
     actorUsername,
-    replyCallbackUrl,
-    assistantId,
     trustVerdict,
   } = params;
 
@@ -631,21 +625,9 @@ export async function tryInviteRedemptionIntercept(
     "Invite redemption intercepted at gateway ingress",
   );
 
-  let pendingReplyText: string | undefined;
-  if (replyCallbackUrl) {
-    await deliverVerificationReply({
-      callbackUrl: replyCallbackUrl,
-      chatId: actorChatId,
-      text: result.replyText,
-      assistantId,
-    });
-  } else {
-    pendingReplyText = result.replyText;
-  }
-
   return {
     intercepted: true,
     outcome: result.status === "failed" ? "failed" : result.status,
-    pendingReplyText,
+    pendingReplyText: result.replyText,
   };
 }

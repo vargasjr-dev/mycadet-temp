@@ -311,12 +311,19 @@ describe("whatsapp-webhook", () => {
     expect(body.ok).toBe(true);
 
     expect(handleInboundMock).toHaveBeenCalledTimes(1);
-    const [event, options] = handleInboundMock.mock
-      .calls[0] as unknown as [
+    const [event, options] = handleInboundMock.mock.calls[0] as unknown as [
       Record<string, unknown>,
       Record<string, unknown>,
     ];
     expect(event.sourceChannel).toBe("whatsapp");
+    if (typeof options.sendInterceptReply !== "function")
+      throw new Error("missing WhatsApp sender");
+    await options.sendInterceptReply("Verified");
+    expect(sendWhatsAppReplyMock).toHaveBeenCalledWith(
+      "15551230000",
+      "Verified",
+      expect.anything(),
+    );
     expect(options.replyCallbackUrl).toBe(
       "http://127.0.0.1:7830/deliver/whatsapp",
     );

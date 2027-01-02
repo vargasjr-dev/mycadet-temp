@@ -301,6 +301,7 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
       const result = await handleInbound(event, {
         attachmentIds,
         transportMetadata: buildWhatsAppTransportMetadata(),
+        sendInterceptReply: (text) => sendWhatsAppReply(from, text, apiCaches),
         replyCallbackUrl: `${readSavedIngressPublicBaseUrl()}/deliver/whatsapp`,
         traceId,
         routingOverride: routing,
@@ -340,7 +341,7 @@ export async function handleWhatsAppWebhook(req: Request): Promise<Response> {
       }
 
       dedupCache.mark(whatsappMessageId);
-      if (!processed.rejected) {
+      if (result.forwarded) {
         tlog.info(
           { status: "forwarded", whatsappMessageId },
           "WhatsApp message forwarded to runtime",

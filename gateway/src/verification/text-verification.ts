@@ -11,7 +11,7 @@
  *   4. Verify identity binding (outbound sessions)
  *   5. Consume session (atomic status guard)
  *   6. Apply side effects (guardian binding OR trusted contact upsert)
- *   7. Deliver deterministic reply
+ *   7. Return the reply for the inbound channel
  *
  * The assistant NEVER sees verification code messages. Both success and
  * failure are short-circuited at the gateway.
@@ -47,12 +47,8 @@ import {
   recordInvalidAttempt,
   resetRateLimit,
 } from "./rate-limit-helpers.js";
-import {
-  composeVerificationFailureReply,
-  composeVerificationSuccessReply,
-  deliverVerificationReply,
-} from "./reply-delivery.js";
 
+const INVALID_CODE = "The verification code is invalid or has expired.";
 const log = getLogger("text-verification");
 
 // ---------------------------------------------------------------------------
@@ -68,8 +64,6 @@ export interface TextVerificationInterceptParams {
   isDirectMessage?: boolean;
   actorDisplayName?: string;
   actorUsername?: string;
-  replyCallbackUrl?: string;
-  assistantId?: string;
 }
 
 export type TextVerificationResult =
@@ -78,8 +72,7 @@ export type TextVerificationResult =
       intercepted: true;
       outcome: "verified" | "failed" | "wrong_conversation";
       trustClass: "guardian" | "trusted_contact";
-      /** Reply text when replyCallbackUrl was unavailable (e.g. email channel). */
-      pendingReplyText?: string;
+      pendingReplyText: string;
     };
 
 // ---------------------------------------------------------------------------
@@ -97,8 +90,6 @@ export async function tryTextVerificationIntercept(
     isDirectMessage,
     actorDisplayName,
     actorUsername,
-    replyCallbackUrl,
-    assistantId,
   } = params;
 
   // 1. Parse — only bare 6-digit numeric or 64-char hex codes are intercepted.
@@ -133,17 +124,13 @@ export async function tryTextVerificationIntercept(
       { sourceChannel },
       "Verification code arrived outside a direct message; not redeemed",
     );
-    const pendingReplyText = await replyWithFailure(
-      replyCallbackUrl,
-      actorChatId,
-      assistantId,
-      "For security, verification codes only work in a direct message. Send it to me there.",
-    );
+
     return {
       intercepted: true,
       outcome: "wrong_conversation",
       trustClass: "guardian",
-      pendingReplyText,
+      pendingReplyText:
+        "For security, verification codes only work in a direct message. Send it to me there.",
     };
   }
 
@@ -157,17 +144,12 @@ export async function tryTextVerificationIntercept(
       { sourceChannel, actorExternalUserId: canonicalUserId },
       "Verification attempt rate-limited",
     );
-    const pendingReplyText = await replyWithFailure(
-      replyCallbackUrl,
-      actorChatId,
-      assistantId,
-      "The verification code is invalid or has expired.",
-    );
+
     return {
       intercepted: true,
       outcome: "failed",
       trustClass: "guardian",
-      pendingReplyText,
+      pendingReplyText: INVALID_CODE,
     };
   }
 
@@ -181,17 +163,12 @@ export async function tryTextVerificationIntercept(
       { sourceChannel, actorExternalUserId: canonicalUserId },
       "Verification code did not match any pending session",
     );
-    const pendingReplyText = await replyWithFailure(
-      replyCallbackUrl,
-      actorChatId,
-      assistantId,
-      "The verification code is invalid or has expired.",
-    );
+
     return {
       intercepted: true,
       outcome: "failed",
       trustClass: "guardian",
-      pendingReplyText,
+      pendingReplyText: INVALID_CODE,
     };
   }
 
@@ -202,12 +179,7 @@ export async function tryTextVerificationIntercept(
       { sourceChannel, sessionId: session.id },
       "Verification identity mismatch (anti-oracle: same error as invalid code)",
     );
-    const pendingReplyText = await replyWithFailure(
-      replyCallbackUrl,
-      actorChatId,
-      assistantId,
-      "The verification code is invalid or has expired.",
-    );
+
     return {
       intercepted: true,
       outcome: "failed",
@@ -215,7 +187,7 @@ export async function tryTextVerificationIntercept(
         session.verificationPurpose === "trusted_contact"
           ? "trusted_contact"
           : "guardian",
-      pendingReplyText,
+      pendingReplyText: INVALID_CODE,
     };
   }
 
@@ -226,12 +198,7 @@ export async function tryTextVerificationIntercept(
       { sessionId: session.id },
       "Session already consumed by concurrent request",
     );
-    const pendingReplyText = await replyWithFailure(
-      replyCallbackUrl,
-      actorChatId,
-      assistantId,
-      "The verification code is invalid or has expired.",
-    );
+
     return {
       intercepted: true,
       outcome: "failed",
@@ -239,7 +206,7 @@ export async function tryTextVerificationIntercept(
         session.verificationPurpose === "trusted_contact"
           ? "trusted_contact"
           : "guardian",
-      pendingReplyText,
+      pendingReplyText: INVALID_CODE,
     };
   }
 
@@ -278,32 +245,13 @@ export async function tryTextVerificationIntercept(
       { sourceChannel, actorExternalUserId: canonicalUserId, trustClass },
       "Verification rejected: the consumed code granted nothing",
     );
-    const pendingReplyText = await replyWithFailure(
-      replyCallbackUrl,
-      actorChatId,
-      assistantId,
-      "The verification code is invalid or has expired.",
-    );
+
     return {
       intercepted: true,
       outcome: "failed",
       trustClass,
-      pendingReplyText,
+      pendingReplyText: INVALID_CODE,
     };
-  }
-
-  // 8. Deliver success reply
-  const successReplyText = composeVerificationSuccessReply(trustClass);
-  let pendingReplyText: string | undefined;
-  if (replyCallbackUrl) {
-    await deliverVerificationReply({
-      callbackUrl: replyCallbackUrl,
-      chatId: actorChatId,
-      text: successReplyText,
-      assistantId,
-    });
-  } else {
-    pendingReplyText = successReplyText;
   }
 
   log.info(
@@ -320,7 +268,10 @@ export async function tryTextVerificationIntercept(
     intercepted: true,
     outcome: "verified",
     trustClass,
-    pendingReplyText,
+    pendingReplyText:
+      trustClass === "trusted_contact"
+        ? "Verification successful! You can now message the assistant."
+        : "Verification successful. You are now set as the guardian for this channel.",
   };
 }
 
@@ -474,25 +425,4 @@ export async function applyTrustedContactSideEffects(params: {
     username: actorUsername,
   });
   return verified;
-}
-
-// ---------------------------------------------------------------------------
-// Reply helpers
-// ---------------------------------------------------------------------------
-
-async function replyWithFailure(
-  replyCallbackUrl: string | undefined,
-  chatId: string,
-  assistantId: string | undefined,
-  reason: string,
-): Promise<string | undefined> {
-  const text = composeVerificationFailureReply(reason);
-  if (!replyCallbackUrl) return text;
-  await deliverVerificationReply({
-    callbackUrl: replyCallbackUrl,
-    chatId,
-    text,
-    assistantId,
-  });
-  return undefined;
 }

@@ -8,10 +8,6 @@
  * addressing form: no service serves it. A callback URL no
  * transport owns (a cloud callback carrying a `callback_token`) is POSTed
  * over HTTP by `http-delivery.ts` instead.
- *
- * The gateway sends through the same transports, never to a provider itself:
- * a reply it composes for a message it answered at ingress goes to the daemon
- * as a {@link GatewayReplyRequest}.
  */
 
 import type { KnownBlock } from "@slack/types";
@@ -280,33 +276,6 @@ export const ChannelReplyPayloadSchema = z.object({
 });
 
 export type ChannelReplyPayload = z.infer<typeof ChannelReplyPayloadSchema>;
-
-// ---------------------------------------------------------------------------
-// Gateway reply: gateway to daemon
-// ---------------------------------------------------------------------------
-
-/**
- * Daemon IPC method that delivers a {@link GatewayReplyRequest}. IPC-only:
- * it has no HTTP route.
- */
-export const DELIVER_GATEWAY_REPLY_IPC_METHOD = "deliver_gateway_reply";
-
-/**
- * A text reply the gateway composed for an inbound message it answered
- * itself (a verification code, an invite redemption), which the daemon
- * delivers through the channel transport `callbackUrl` names. The callback
- * URL is the one the inbound message carried, so the reply lands in the chat
- * and thread the person wrote from.
- */
-export const GatewayReplyRequestSchema = ChannelReplyPayloadSchema.pick({
-  chatId: true,
-  assistantId: true,
-}).extend({
-  callbackUrl: z.string().min(1),
-  text: z.string().min(1),
-});
-
-export type GatewayReplyRequest = z.infer<typeof GatewayReplyRequestSchema>;
 
 // ---------------------------------------------------------------------------
 // Channel delivery result — gateway response

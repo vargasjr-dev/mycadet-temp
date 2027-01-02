@@ -8,6 +8,9 @@ const seededContacts: Array<{
   externalUserId: string;
   externalChatId?: string;
 }> = [];
+let sendReply: ((text: string) => Promise<void>) | undefined;
+const post = mock(async (_url: string) => Response.json({ id: "123" }));
+mock.module("../fetch.js", () => ({ fetchImpl: post }));
 const forwarded: Array<Record<string, unknown>> = [];
 
 const actualContactHelpers = await import("../verification/contact-helpers.js");
@@ -24,7 +27,11 @@ mock.module("../verification/contact-helpers.js", () => ({
 const actualHandleInbound = await import("../handlers/handle-inbound.js");
 mock.module("../handlers/handle-inbound.js", () => ({
   ...actualHandleInbound,
-  handleInbound: async (event: Record<string, unknown>) => {
+  handleInbound: async (
+    event: Record<string, unknown>,
+    options: import("../handlers/handle-inbound.js").HandleInboundOptions,
+  ) => {
+    sendReply = options.sendInterceptReply;
     forwarded.push(event);
     return { forwarded: true, rejected: false };
   },
@@ -43,6 +50,7 @@ const noopLog = {
 
 function makeHandler() {
   return createDiscordInboundEventHandler({
+    botToken: "test-token",
     log: noopLog,
     forwardQueue: createConversationTaskQueue(),
   });
@@ -83,6 +91,17 @@ function discordEvent(overrides: {
 async function drain(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
+
+test("a Discord intercept replies to the thread, not its parent", async () => {
+  const event = discordEvent({ eventKind: "message" });
+  event.source.threadId = "123";
+  makeHandler()(event);
+  await drain();
+  await sendReply?.("Verified");
+  expect(post.mock.calls[0]?.[0]).toBe(
+    "https://discord.com/api/v10/channels/123/messages",
+  );
+});
 
 describe("contact seeding gate", () => {
   beforeEach(() => {
