@@ -143,7 +143,7 @@ describe("buildSystemPrompt", () => {
     expect(result).toContain("# Soul\n\nBe thoughtful.");
   });
 
-  test("gates off the unmodified bundled IDENTITY.md template", () => {
+  test("renders an unnamed Cadet in place of the untouched identity template", () => {
     // Regression: the seeded IDENTITY.md ships with `_`-comment lines, so
     // the raw workspace body never equals the comment-stripped bundled
     // template. `isTemplateContent` must comment-strip BOTH sides — otherwise
@@ -159,6 +159,26 @@ describe("buildSystemPrompt", () => {
     // SOUL still renders; the template scaffolding must not.
     expect(result).toContain("# Soul\n\nBe thoughtful.");
     expect(result).not.toContain("(not yet chosen)");
+    expect(result).toContain("You are an unnamed Cadet");
+  });
+
+  test("a supplied name takes precedence over the default identity", () => {
+    ensurePromptFiles();
+    const result = buildSystemPrompt({
+      onboardingContext: {
+        tools: [],
+        tasks: [],
+        tone: "warm",
+        assistantName: "Pax",
+      },
+    });
+    expect(result).toContain("Chosen assistant name: Pax");
+    expect(result).not.toContain("unnamed Cadet");
+
+    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "- **Name:** Pax");
+    const next = buildSystemPrompt();
+    expect(next).toContain("- **Name:** Pax");
+    expect(next).not.toContain("unnamed Cadet");
   });
 
   test("trims whitespace from file content", () => {
