@@ -3,17 +3,19 @@ import type { gradeReply } from "./grading.js";
 
 export function formatGrade(
   id: string,
-  grade: ReturnType<typeof gradeReply> | undefined,
+  grade: Awaited<ReturnType<typeof gradeReply>> | undefined,
 ) {
   if (!grade) return `${id}  ungraded`;
   const lines = [`${id}  ${grade.score}/100`];
   for (const check of grade.checks) {
-    const words =
-      check.check === "maxWords"
-        ? ` ${grade.wordCount}/${check.limit} words`
-        : "";
+    const detail =
+      check.check === "decision"
+        ? ` (P(yes) = ${check.probability.toFixed(3)})`
+        : check.check === "maxWords"
+          ? ` ${grade.wordCount}/${check.limit} words`
+          : "";
     lines.push(
-      `  ${check.passed ? "PASS" : "FAIL"}  ${check.description}${words} (${check.points} pts)`,
+      `  ${check.passed ? "PASS" : "FAIL"}  ${check.description}${detail} (${check.points} pts)`,
     );
   }
   return lines.join("\n");

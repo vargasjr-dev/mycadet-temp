@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Command, InvalidArgumentError, Option } from "commander";
 
+import { checkDecisionAuth } from "./decision.js";
 import { profiles, qwen, type CadetProfile } from "./profile.js";
 import { formatGrade, formatConversation } from "./report.js";
 import { loadScenarios } from "./scenarios.js";
@@ -62,6 +63,12 @@ program
         if (!process.env.ANTHROPIC_API_KEY?.trim())
           throw new Error("Set ANTHROPIC_API_KEY to run Opus.");
       }
+      if (
+        scenarios.some(({ rubric }) =>
+          rubric?.criteria.some((c) => c.check === "decision"),
+        )
+      )
+        checkDecisionAuth();
       const directory = resolve(
         import.meta.dir,
         "../runs",

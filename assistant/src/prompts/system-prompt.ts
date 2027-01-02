@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { getIsContainerized } from "../config/env-registry.js";
 import type { ChannelCapabilities } from "../daemon/conversation-assembly-types.js";
+import { getAssistantName } from "../daemon/identity-helpers.js";
 import { resolveTrustClass } from "../daemon/trust-context.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { derivePersonaTrustFlags } from "../runtime/trust-class.js";
@@ -205,6 +206,9 @@ export function buildSystemPrompt(options?: BuildSystemPromptOptions): string {
   // no explicit normalization needed; `...options` is enough.
   const ctx = {
     ...options,
+    hasAssistantName: Boolean(
+      options?.onboardingContext?.assistantName?.trim() || getAssistantName(),
+    ),
     hasNoClient,
     // The delegation section's gate, or the rendered state a replaying wake
     // carries from its source (see `resolveDelegateIndependentTasks`).

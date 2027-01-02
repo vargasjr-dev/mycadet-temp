@@ -143,23 +143,11 @@ describe("buildSystemPrompt", () => {
     expect(result).toContain("# Soul\n\nBe thoughtful.");
   });
 
-  test("renders an unnamed Cadet in place of the untouched identity template", () => {
-    // Regression: the seeded IDENTITY.md ships with `_`-comment lines, so
-    // the raw workspace body never equals the comment-stripped bundled
-    // template. `isTemplateContent` must comment-strip BOTH sides — otherwise
-    // detection fails and the `08-identity` transform leaks the blank
-    // template scaffolding into every fresh post-onboarding prompt.
-    const bundledIdentity = readFileSync(
-      join(import.meta.dirname, "templates", "IDENTITY.md"),
-      "utf-8",
-    );
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), bundledIdentity);
-    writeFileSync(join(TEST_DIR, "SOUL.md"), "# Soul\n\nBe thoughtful.");
+  test("renders the unnamed instructions directly from the seeded identity", () => {
+    ensurePromptFiles();
     const result = buildSystemPrompt();
-    // SOUL still renders; the template scaffolding must not.
-    expect(result).toContain("# Soul\n\nBe thoughtful.");
-    expect(result).not.toContain("(not yet chosen)");
     expect(result).toContain("You are an unnamed Cadet");
+    expect(result).not.toContain("**Emoji:**");
   });
 
   test("a supplied name takes precedence over the default identity", () => {
@@ -175,7 +163,8 @@ describe("buildSystemPrompt", () => {
     expect(result).toContain("Chosen assistant name: Pax");
     expect(result).not.toContain("unnamed Cadet");
 
-    writeFileSync(join(TEST_DIR, "IDENTITY.md"), "- **Name:** Pax");
+    const path = join(TEST_DIR, "IDENTITY.md");
+    writeFileSync(path, readFileSync(path, "utf8").replace("_(unset)_", "Pax"));
     const next = buildSystemPrompt();
     expect(next).toContain("- **Name:** Pax");
     expect(next).not.toContain("unnamed Cadet");

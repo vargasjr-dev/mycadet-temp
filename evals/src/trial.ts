@@ -32,7 +32,7 @@ export async function runTrial(
   directory: string,
   profile: CadetProfile = qwen,
 ) {
-  let grade: ReturnType<typeof gradeReply> | undefined;
+  let grade: Awaited<ReturnType<typeof gradeReply>> | undefined;
   let evidence: Evidence = { events: [] };
   return withTrial(async () => {
     const metadata = {
@@ -54,7 +54,7 @@ export async function runTrial(
       );
       if (rubric) {
         progress("Grading reply");
-        grade = gradeReply(rubric, reply, evidence.events);
+        grade = await gradeReply(rubric, reply, evidence.events);
       }
       return { reply, grade };
     } catch (error) {

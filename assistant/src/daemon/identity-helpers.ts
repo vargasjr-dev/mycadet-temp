@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { resolveGuardianPersonaStrict } from "../prompts/persona-resolver.js";
 import { DECLINED_BY_USER_SENTINEL } from "../prompts/user-reference.js";
 import { getWorkspacePromptPath } from "../util/layout.js";
+import { parseIdentityFields } from "./handlers/identity.js";
 
 /** Read the assistant's name from IDENTITY.md for personalized responses. */
 export function getAssistantName(): string | null {
@@ -13,8 +14,7 @@ export function getAssistantName(): string | null {
       return null;
     }
     const content = readFileSync(path, "utf-8");
-    const match = content.match(/\*\*Name:\*\*\s*(.+)/);
-    return match?.[1]?.trim() || null;
+    return parseIdentityFields(content).name || null;
   } catch {
     return null;
   }

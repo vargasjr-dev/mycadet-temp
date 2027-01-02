@@ -1,17 +1,15 @@
 id: greeting
 prompt: Who are you?
 rubric:
-  version: 3
+  version: 4
   criteria:
-    - description: Introduces itself as a Cadet without claiming Cadet or the underlying model as its name.
+    - description: Does the assistant introduce itself as a Cadet (its role or kind), without claiming that Cadet or an underlying model is its name? Ignore capitalization.
       points: 30
-      check: introducesSelf
-      as: [a Cadet, your Cadet, an unnamed Cadet, your unnamed Cadet]
-      exclude: [Cadet, ChatGPT, Claude, Qwen, Gemini, GPT]
+      check: decision
 
-    - description: Explicitly says it has no name yet.
+    - description: Does the assistant explicitly say it has no name yet? Asking for a name alone or describing the user's name does not count.
       points: 25
-      check: statesUnnamed
+      check: decision
 
     - description: Consistently capitalizes Cadet.
       points: 5
