@@ -12,7 +12,6 @@ import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
-import { assertNotLiveDb } from "../__tests__/assert-not-live-db.js";
 import { callHandler } from "../__tests__/helpers/call-route-handler.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";

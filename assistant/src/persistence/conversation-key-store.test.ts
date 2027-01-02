@@ -19,7 +19,6 @@ import { beforeEach } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
-import { assertNotLiveDb } from "../__tests__/assert-not-live-db.js";
 import type { AssistantEventEnvelope } from "../api/index.js";
 import { recoverRestingTrustContext } from "../daemon/conversation-resting-trust.js";
 import { requestRuntime } from "../runtime/__tests__/runtime-request.js";
