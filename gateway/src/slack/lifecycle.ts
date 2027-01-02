@@ -16,7 +16,7 @@ import { getConfigFileCache } from "../config-file-cache.js";
 import { credentialKey } from "../credential-key.js";
 import { CredentialWatcher } from "../credential-watcher.js";
 import { ConfigFileWatcher } from "../config-file-watcher.js";
-import { fetchImpl } from "../fetch.js";
+import { sendSlackReply } from "../channels/intercept-reply.js";
 import { handleInbound } from "../handlers/handle-inbound.js";
 import { getLogger } from "../logger.js";
 import { readSavedIngressPublicBaseUrl } from "../remote-web/public-base-url.js";
@@ -89,6 +89,8 @@ async function start(
       if (!threadTs && origMessageTs) params.set("messageTs", origMessageTs);
       const replyCallbackUrl = `${readSavedIngressPublicBaseUrl()}/deliver/slack?${params}`;
 
+      const sendInterceptReply = (text: string) =>
+        sendSlackReply(botToken, channel, threadTs, text);
       const refersToAnotherMessage = eventRefersToAnotherMessage(
         normalized.event.message,
       );
@@ -99,20 +101,7 @@ async function start(
         handleNewCommand(
           "slack",
           normalized.event.message.conversationExternalId,
-          async (text) => {
-            await fetchImpl("https://slack.com/api/chat.postMessage", {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${botToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                channel,
-                text,
-                ...(threadTs ? { thread_ts: threadTs } : {}),
-              }),
-            });
-          },
+          sendInterceptReply,
           log,
           threadTs,
         );
@@ -218,6 +207,7 @@ async function start(
 
           await handleInbound(normalized.event, {
             replyCallbackUrl,
+            sendInterceptReply,
             routingOverride: normalized.routing,
             ...(Object.keys(slackSourceMetadata).length > 0
               ? { sourceMetadata: slackSourceMetadata }
@@ -238,6 +228,7 @@ async function start(
           );
           await handleInbound(normalized.event, {
             replyCallbackUrl,
+            sendInterceptReply,
             routingOverride: normalized.routing,
             ...(Object.keys(slackSourceMetadata).length > 0
               ? { sourceMetadata: slackSourceMetadata }

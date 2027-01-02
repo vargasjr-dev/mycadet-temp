@@ -31,10 +31,8 @@ export type InboundResult = {
   forwarded: boolean;
   rejected: boolean;
   verificationIntercepted?: boolean;
-  /** Reply text when the verification intercept couldn't deliver (no replyCallbackUrl). */
   verificationReplyText?: string;
   inviteIntercepted?: boolean;
-  /** Reply text when the invite intercept couldn't deliver (no replyCallbackUrl). */
   inviteReplyText?: string;
   runtimeResponse?: RuntimeInboundResponse;
   rejectionReason?: string;
@@ -66,7 +64,10 @@ export type TransportMetadataOverrides = {
 export type HandleInboundOptions = {
   attachmentIds?: string[];
   transportMetadata?: TransportMetadataOverrides;
+  /** Address for ordinary Assistant turns. */
   replyCallbackUrl?: string;
+  /** Gateway-owned answers use the inbound channel's original chat and thread. */
+  sendInterceptReply?: (text: string) => Promise<void>;
   traceId?: string;
   /** When provided, skip resolveAssistant() and use this pre-resolved route. */
   routingOverride?: RouteResult;
@@ -198,8 +199,6 @@ export async function admitInbound(
         isDirectMessage: event.source.isDirectMessage,
         actorDisplayName: event.actor.displayName,
         actorUsername: event.actor.username,
-        replyCallbackUrl: options?.replyCallbackUrl,
-        assistantId: routing.assistantId,
       })
     : ({ intercepted: false } as const);
 
@@ -288,8 +287,6 @@ export async function admitInbound(
       actorChatId: event.message.conversationExternalId,
       actorDisplayName: event.actor.displayName,
       actorUsername: event.actor.username,
-      replyCallbackUrl: options?.replyCallbackUrl,
-      assistantId: routing.assistantId,
       trustVerdict,
     });
 
@@ -321,13 +318,51 @@ export async function admitInbound(
   };
 }
 
+// The code may already be consumed. A send failure must never replay the
+// webhook or trigger attachment fallback. Only the channel transport retries.
+async function deliverInterceptReply(
+  channel: string,
+  send: (text: string) => Promise<void>,
+  text: string,
+) {
+  // Bound the webhook wait while allowing the provider to finish sending.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const delivery = Promise.resolve()
+    .then(() => send(text))
+    .catch((err) => {
+      log.error({ err, channel }, "Failed to send intercept reply");
+    });
+  try {
+    await Promise.race([
+      delivery,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          log.warn({ channel }, "Intercept reply still pending");
+          resolve();
+        }, 10_000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function handleInbound(
   event: GatewayInboundEvent,
   options?: HandleInboundOptions,
 ): Promise<InboundResult> {
   const admission = await admitInbound(event, options);
   if (!admission.admitted) {
-    return admission.result;
+    const result = admission.result;
+    const text = result.verificationReplyText ?? result.inviteReplyText;
+    if (text && options?.sendInterceptReply) {
+      await deliverInterceptReply(
+        event.sourceChannel,
+        options.sendInterceptReply,
+        text,
+      );
+    }
+    return result;
   }
   const { routing, trustVerdict, admissionPolicy, displayName } = admission;
 

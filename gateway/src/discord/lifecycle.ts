@@ -86,10 +86,7 @@ async function reconcile(
       botToken,
       readLegacyAllowedChannelIds,
     },
-    createDiscordInboundEventHandler({
-      log,
-      forwardQueue,
-    }),
+    createDiscordInboundEventHandler({ botToken, log, forwardQueue }),
   );
 
   client.start().catch((err) => {

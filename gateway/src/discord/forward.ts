@@ -8,6 +8,7 @@ import {
   appendFailedAttachmentNotice,
   ingestAttachments,
 } from "../attachments/ingest.js";
+import { sendDiscordReply } from "../channels/intercept-reply.js";
 import type { ConversationTaskQueue } from "../channels/conversation-queue.js";
 import type { DiscordGatewayEventHandler } from "./gateway-socket.js";
 import { downloadDiscordFile } from "./download.js";
@@ -16,6 +17,7 @@ import { handleInbound } from "../handlers/handle-inbound.js";
 import { upsertContactChannel } from "../verification/contact-helpers.js";
 
 export function createDiscordInboundEventHandler(options: {
+  botToken: string;
   log: Logger;
   forwardQueue: ConversationTaskQueue;
 }): DiscordGatewayEventHandler {
@@ -54,6 +56,12 @@ export function createDiscordInboundEventHandler(options: {
       ? `${readSavedIngressPublicBaseUrl()}/deliver/discord?${new URLSearchParams({ threadId })}`
       : `${readSavedIngressPublicBaseUrl()}/deliver/discord`;
 
+    const sendInterceptReply = (text: string) =>
+      sendDiscordReply(
+        options.botToken,
+        threadId || event.message.conversationExternalId,
+        text,
+      );
     const forward = async () => {
       try {
         let attachmentIds: string[] | undefined;
@@ -89,6 +97,7 @@ export function createDiscordInboundEventHandler(options: {
 
         await handleInbound(event, {
           replyCallbackUrl,
+          sendInterceptReply,
           ...(attachmentIds && attachmentIds.length > 0
             ? { attachmentIds }
             : {}),
@@ -109,17 +118,18 @@ export function createDiscordInboundEventHandler(options: {
           },
           "Failed to process Discord event, delivering without attachments",
         );
-        await handleInbound(event, { replyCallbackUrl }).catch(
-          (fwdErr) => {
-            log.error(
-              {
-                err: fwdErr,
-                conversationExternalId: event.message.conversationExternalId,
-              },
-              "Failed to forward Discord event to runtime (fallback)",
-            );
-          },
-        );
+        await handleInbound(event, {
+          replyCallbackUrl,
+          sendInterceptReply,
+        }).catch((fwdErr) => {
+          log.error(
+            {
+              err: fwdErr,
+              conversationExternalId: event.message.conversationExternalId,
+            },
+            "Failed to forward Discord event to runtime (fallback)",
+          );
+        });
       }
     };
 

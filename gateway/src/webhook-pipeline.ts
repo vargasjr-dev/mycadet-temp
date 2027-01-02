@@ -115,7 +115,7 @@ export function isNewCommand(text: string): boolean {
 
 /**
  * Pending reply from a gateway verification/invite intercept, for channels
- * where the gateway couldn't deliver it via a replyCallbackUrl (email). The
+ * that handle reply delivery in their webhook response (email). The
  * `flag` names which intercept fired, for the webhook's JSON response.
  */
 export function interceptedReply(

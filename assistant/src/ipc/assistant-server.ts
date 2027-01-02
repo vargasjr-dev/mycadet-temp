@@ -57,7 +57,6 @@ import { RouteResponse } from "../runtime/routes/types.js";
 import { getErrorCode } from "../util/error-details.js";
 import { getLogger } from "../util/logger.js";
 import { mapGatewayIpcConnectError } from "./gateway-ipc-errors.js";
-import { CHANNEL_REPLY_IPC_METHODS } from "./routes/channel-reply-ipc-routes.js";
 import { CLIENT_EXEC_METHODS } from "./routes/client-exec-routes.js";
 import { CONTACTS_INFO_IPC_METHODS } from "./routes/contacts-info-ipc-routes.js";
 import { CONTACTS_MIRROR_IPC_METHODS } from "./routes/contacts-mirror-ipc-routes.js";
@@ -218,7 +217,6 @@ export class AssistantIpcServer {
     for (const methodMap of [
       SUBAGENT_IPC_METHODS,
       CLIENT_EXEC_METHODS,
-      CHANNEL_REPLY_IPC_METHODS,
       CONTACTS_INFO_IPC_METHODS,
       CONTACTS_MIRROR_IPC_METHODS,
       GUARDIAN_LABEL_IPC_METHODS,
