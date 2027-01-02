@@ -1,7 +1,7 @@
 /**
  * `identity_changed` SSE event.
  *
- * Broadcast when `IDENTITY.md` changes on disk. Clients refresh their cached
+ * Broadcast when identity settings or `IDENTITY.md` change on disk. Clients refresh their cached
  * identity view; the fields here are the new authoritative identity, so a
  * client could apply them directly without a follow-up GET.
  *

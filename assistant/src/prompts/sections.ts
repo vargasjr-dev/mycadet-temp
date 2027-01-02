@@ -277,7 +277,8 @@ const IDENT_REGEX = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  *      `ctx[flag]` is truthy, empty otherwise.  **Inverted sections** —
  *      `{{^flag}}body{{/flag}}` — render the opposite.  The close tag's
  *      name must match the open tag's; bodies are matched non-greedily so
- *      sibling sections stay independent.  Nested same-named sections are
+ *      sibling sections stay independent. An optional `{{else}}` starts
+ *      the fallback branch.  Nested same-named sections are
  *      *not* supported (no use case yet).
  *   3. **Variables** — `{{key}}` substitutes `String(ctx[key])`.
  *
@@ -310,7 +311,8 @@ export function interpolateVariables(
     (_match, kind: string, key: string, sectionBody: string) => {
       const truthy = Boolean(ctx[key]);
       const include = kind === "#" ? truthy : !truthy;
-      return include ? sectionBody : "";
+      const [primary, fallback = ""] = sectionBody.split("{{else}}", 2);
+      return include ? primary : fallback;
     },
   );
 
@@ -336,7 +338,7 @@ const IDENT_PATTERN = "[A-Za-z_$][A-Za-z0-9_$]*";
  * surrounding whitespace + newline.
  */
 const STANDALONE_TAG_LINE = new RegExp(
-  `^[ \\t]*(\\{\\{[#^/]${IDENT_PATTERN}\\}\\})[ \\t]*(?:\\r?\\n|$)`,
+  `^[ \\t]*(\\{\\{(?:[#^/]${IDENT_PATTERN}|else)\\}\\})[ \\t]*(?:\\r?\\n|$)`,
   "gm",
 );
 

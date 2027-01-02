@@ -7,10 +7,10 @@ const identity = readFileSync(join(templatesDir, "IDENTITY.md"), "utf-8");
 
 describe("onboarding template contracts", () => {
   describe("IDENTITY.md", () => {
-    test("contains canonical fields: Name, Nature, Personality, Emoji", () => {
+    test("only renders name and emoji as identity fields", () => {
       expect(identity).toContain("**Name:**");
-      expect(identity).toContain("**Nature:**");
-      expect(identity).toContain("**Personality:**");
+      expect(identity).not.toContain("## Avatar");
+      expect(identity).not.toContain("**Personality:**");
       expect(identity).toContain("**Emoji:**");
     });
 

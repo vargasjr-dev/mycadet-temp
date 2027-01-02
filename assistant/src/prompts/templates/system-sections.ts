@@ -124,15 +124,14 @@ function renderConnectedServices(): string | null {
  * declare their `enabled` predicate as a context key (or `!key`), and the
  * predicate is evaluated against fields on this object.
  *
- * An open record with a typed onboarding context for the first-run section.
+ * An open record with optional onboarding fields for the first-run section.
  * Callers (currently `buildSystemPrompt`) hand in the same options object
  * they received, so any field on `BuildSystemPromptOptions` can be
  * referenced by name in a section's `enabled` predicate or `{{variable}}`
  * interpolation.
  */
-export type SectionRenderContext = Record<string, unknown> & {
-  onboardingContext?: OnboardingContext;
-};
+export type SectionRenderContext = Record<string, unknown> &
+  Partial<OnboardingContext>;
 
 export interface BundledSection {
   /**
@@ -280,6 +279,8 @@ Rules:
     body: `## Assistant CLI
 
 The \`assistant\` CLI is available in the sandbox for managing assistant settings, integrations, and services. Always use the \`bash\` tool (never \`host_bash\`) when running \`assistant\` commands.
+
+When your user chooses your name or emoji, save it with \`assistant config set identity.name <name>\` or \`assistant config set identity.emoji <emoji>\`.
 
 Use \`assistant cloud status\` to check the current Cadet Cloud connection state, and \`assistant cloud --help\` to see all platform management subcommands.
 
@@ -429,12 +430,19 @@ You can still be genuinely helpful — answer general questions, do research, an
     body: "",
     dynamic: true,
     transform: (_content, ctx) => {
-      const onboarding = ctx.onboardingContext;
-      if (!onboarding) {
+      if (!ctx.tools || !ctx.tasks || ctx.tone === undefined) {
         return null;
       }
-      const voice = ONBOARDING_VOICE_BLOCKS[onboarding.tone];
-      return [voice, renderFirstRunUserContext(onboarding)]
+      const voice = ONBOARDING_VOICE_BLOCKS[ctx.tone];
+      return [
+        voice,
+        renderFirstRunUserContext({
+          ...ctx,
+          tools: ctx.tools,
+          tasks: ctx.tasks,
+          tone: ctx.tone,
+        }),
+      ]
         .filter(Boolean)
         .join("\n\n");
     },

@@ -8,15 +8,22 @@
  * stale redirect URI produces authorization requests the server rejects,
  * and re-registering unnecessarily is the accumulation this exists to stop.
  */
-import { writeFileSync } from "node:fs";
-import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 
 import { useFaultableSecureKeyMap } from "../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import * as secureKeysModule from "../security/secure-keys.js";
-import { getWorkspacePromptPath } from "../util/layout.js";
 import type { McpOAuthCredentialTarget } from "./credential-target.js";
 
 const CALLBACK_URL =
@@ -27,7 +34,8 @@ const CLIENT_METADATA_URL = `${PUBLIC_BASE_URL}/oauth/client-metadata.json`;
 
 import { mockHttp } from "../__tests__/requests-mock.js";
 import { credentialKey } from "../security/credential-key.js";
-writeFileSync(getWorkspacePromptPath("IDENTITY.md"), "**Name:** Jarvis\n");
+setConfig("identity", { name: "Jarvis" });
+afterAll(() => setConfig("identity", {}));
 
 /** In-memory stand-in for the credential store. */
 const { store, setAllUnreachable } = useFaultableSecureKeyMap();

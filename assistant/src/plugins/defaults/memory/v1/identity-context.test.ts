@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { usePersonaFile } from "../../../../__tests__/helpers/persona-file.js";
+import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 
 /**
  * Locks the memory plugin's identity block (`buildIdentityContext`) to the
@@ -69,9 +70,11 @@ describe("memory identity-context parity", () => {
 
   test("named identities omit the default greeting and template tags", () => {
     const template = readFileSync(join(templatesDir, "IDENTITY.md"), "utf8");
-    writeFileSync(identityPath, template.replace("_(not yet chosen)_", "Pax"));
+    writeFileSync(identityPath, template);
+    setConfig("identity", { name: "Pax" });
     const output = expectParity();
-    expect(output).toContain("- **Name:** Pax");
+    setConfig("identity", {});
+    expect(output).toContain("**Name:** Pax");
     expect(output).not.toContain("unnamed Cadet");
     expect(output).not.toContain("{{");
   });

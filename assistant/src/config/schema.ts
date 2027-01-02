@@ -52,6 +52,12 @@ import { WorkflowsConfigSchema } from "./schemas/workflows.js";
 import { WorkspaceGitConfigSchema } from "./schemas/workspace-git.js";
 
 export const AssistantConfigSchema = z.object({
+  identity: z
+    .object({
+      name: z.string().trim().optional(),
+      emoji: z.string().trim().optional(),
+    })
+    .optional(),
   services: ServicesSchema.default(ServicesSchema.parse({})),
   memory: MemoryConfigSchema.default(MemoryConfigSchema.parse({})),
   monitoring: MonitoringConfigSchema.default(MonitoringConfigSchema.parse({})),

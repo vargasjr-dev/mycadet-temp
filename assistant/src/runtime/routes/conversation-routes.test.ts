@@ -37,6 +37,7 @@ import {
 } from "../../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { ConversationMessageSchema } from "../../api/responses/conversation-message.js";
+import { getConfig } from "../../config/loader.js";
 import type { QueuedMessage } from "../../daemon/conversation-queue-manager.js";
 import {
   clearConversations,
@@ -4246,72 +4247,23 @@ describe("persistOnboardingArtifacts", () => {
 
   afterEach(() => {
     writes.mockRestore();
+    setConfig("identity", {});
     const p = workspacePath("IDENTITY.md");
     if (existsSync(p)) {
       rmSync(p, { force: true });
     }
   });
 
-  test("seeds IDENTITY.md with assistant name when file does not exist", () => {
+  test("saves the name in config without disturbing the emoji", () => {
+    setConfig("identity", { emoji: "🌱" });
     persistOnboardingArtifacts({
-      tools: ["slack"],
-      tasks: ["email"],
+      tools: [],
+      tasks: [],
       tone: "balanced",
-      assistantName: "Nova",
+      assistantName: "  Nova  ",
     });
-
-    const content = readFileSync(workspacePath("IDENTITY.md"), "utf-8");
-    expect(content).toBe("# Identity\n\n- **Name:** Nova\n");
-  });
-
-  test("seeds IDENTITY.md when both names are provided", () => {
-    persistOnboardingArtifacts({
-      tools: [],
-      tasks: [],
-      tone: "professional",
-      userName: "Alex",
-      assistantName: "Pax",
-    });
-
-    expect(readFileSync(workspacePath("IDENTITY.md"), "utf-8")).toBe(
-      "# Identity\n\n- **Name:** Pax\n",
-    );
-  });
-
-  test("updates Name field in existing IDENTITY.md template", () => {
-    writeFileSync(
-      workspacePath("IDENTITY.md"),
-      "# Identity\n\n- **Name:** _(not yet chosen)_\n- **Role:** _(not yet established)_\n",
-    );
-
-    persistOnboardingArtifacts({
-      tools: [],
-      tasks: [],
-      tone: "casual",
-      assistantName: "NewName",
-    });
-
-    const content = readFileSync(workspacePath("IDENTITY.md"), "utf-8");
-    expect(content).toBe(
-      "# Identity\n\n- **Name:** NewName\n- **Role:** _(not yet established)_\n",
-    );
-  });
-
-  test("updates old-format Name field in existing IDENTITY.md", () => {
-    writeFileSync(
-      workspacePath("IDENTITY.md"),
-      "# Identity\n\n- Name: OldFormat\n",
-    );
-
-    persistOnboardingArtifacts({
-      tools: [],
-      tasks: [],
-      tone: "casual",
-      assistantName: "NewName",
-    });
-
-    const content = readFileSync(workspacePath("IDENTITY.md"), "utf-8");
-    expect(content).toBe("# Identity\n\n- **Name:** NewName\n");
+    expect(getConfig().identity).toEqual({ name: "Nova", emoji: "🌱" });
+    expect(existsSync(workspacePath("IDENTITY.md"))).toBe(false);
   });
 
   test("does not touch existing file without Name field", () => {
@@ -4331,40 +4283,19 @@ describe("persistOnboardingArtifacts", () => {
     expect(content).toBe("# Identity\n\nCustom content here\n");
   });
 
-  test("skips IDENTITY.md when assistantName is missing", () => {
-    persistOnboardingArtifacts({
-      tools: ["notion"],
-      tasks: ["project-management"],
-      tone: "balanced",
-      userName: "Alex",
-    });
-
-    expect(existsSync(workspacePath("IDENTITY.md"))).toBe(false);
-  });
-
-  test("skips IDENTITY.md when assistantName is whitespace-only", () => {
-    persistOnboardingArtifacts({
-      tools: [],
-      tasks: [],
-      tone: "balanced",
-      assistantName: "   ",
-    });
-
-    expect(existsSync(workspacePath("IDENTITY.md"))).toBe(false);
-  });
-
-  test("trims whitespace from assistantName before writing", () => {
-    persistOnboardingArtifacts({
-      tools: [],
-      tasks: [],
-      tone: "balanced",
-      assistantName: "  Nova  ",
-    });
-
-    expect(readFileSync(workspacePath("IDENTITY.md"), "utf-8")).toBe(
-      "# Identity\n\n- **Name:** Nova\n",
-    );
-  });
+  test.each([undefined, "   "])(
+    "ignores an empty name (%s)",
+    (assistantName) => {
+      setConfig("identity", { name: "Sage" });
+      persistOnboardingArtifacts({
+        tools: [],
+        tasks: [],
+        tone: "balanced",
+        assistantName,
+      });
+      expect(getConfig().identity?.name).toBe("Sage");
+    },
+  );
 
   test("calls writeOnboardingSection with normalized data", () => {
     const payload = {

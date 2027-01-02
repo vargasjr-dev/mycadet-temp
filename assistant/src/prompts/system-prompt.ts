@@ -2,8 +2,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { getIsContainerized } from "../config/env-registry.js";
+import { getConfigReadOnly } from "../config/loader.js";
 import type { ChannelCapabilities } from "../daemon/conversation-assembly-types.js";
-import { getAssistantName } from "../daemon/identity-helpers.js";
 import { resolveTrustClass } from "../daemon/trust-context.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { derivePersonaTrustFlags } from "../runtime/trust-class.js";
@@ -118,12 +118,12 @@ export interface SystemPromptPersonaOverride {
   hasNoClient?: boolean;
 }
 
-export interface BuildSystemPromptOptions {
+export interface BuildSystemPromptOptions extends Partial<OnboardingContext> {
   hasNoClient?: boolean;
   excludeCustomPrefix?: boolean;
   trustContext?: TrustContext;
   channelCapabilities?: ChannelCapabilities;
-  onboardingContext?: OnboardingContext;
+  assistantEmoji?: string;
   /**
    * Explicit persona/channel slugs, taking precedence over the
    * trust-context-derived `userSlug` and capabilities-derived `channelSlug`.
@@ -206,7 +206,7 @@ export function buildSystemPrompt(options?: BuildSystemPromptOptions): string {
   // no explicit normalization needed; `...options` is enough.
   const ctx = {
     ...options,
-    ...identityFlags(options?.onboardingContext),
+    ...identityValues(options),
     hasNoClient,
     // The delegation section's gate, or the rendered state a replaying wake
     // carries from its source (see `resolveDelegateIndependentTasks`).
@@ -259,12 +259,11 @@ export function readPromptFile(path: string): string | null {
   }
 }
 
-function identityFlags(onboarding?: OnboardingContext) {
-  const hasSavedName = Boolean(getAssistantName());
+function identityValues(options?: BuildSystemPromptOptions) {
+  const identity = getConfigReadOnly().identity;
   return {
-    hasSavedName,
-    hasAssistantName:
-      hasSavedName || Boolean(onboarding?.assistantName?.trim()),
+    assistantName: identity?.name ?? options?.assistantName?.trim() ?? "",
+    assistantEmoji: identity?.emoji ?? options?.assistantEmoji?.trim() ?? "",
   };
 }
 
@@ -275,10 +274,11 @@ export function readCorePrompt(file: (typeof PROMPT_FILES)[number]) {
   if (!content || file === "SOUL.md") {
     return content;
   }
-  if (isTemplateContent(content, file)) {
+  const identity = identityValues();
+  if (!identity.assistantName && isTemplateContent(content, file)) {
     return null;
   }
-  return interpolateVariables(content, identityFlags());
+  return interpolateVariables(content, identity);
 }
 
 /**

@@ -1140,11 +1140,11 @@ export class Conversation {
         channelCapabilities: this.currentTurnChannelCapabilities,
       });
     const prompt = buildSystemPrompt({
+      ...this.getOnboardingContext(),
       hasNoClient: this.hasNoClient,
       trustContext: this.currentTurnTrustContext,
       channelCapabilities: this.currentTurnChannelCapabilities,
       personaOverride: this.wakePersonaOverride,
-      onboardingContext: this.getOnboardingContext(),
       conversationId: this.conversationId,
       delegateIndependentTasks,
     });

@@ -1,23 +1,22 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { getConfigReadOnly } from "../config/loader.js";
 import { resolveGuardianPersonaStrict } from "../prompts/persona-resolver.js";
 import { DECLINED_BY_USER_SENTINEL } from "../prompts/user-reference.js";
-import { getWorkspacePromptPath } from "../util/layout.js";
 import { parseIdentityFields } from "./handlers/identity.js";
 
-/** Read the assistant's name from IDENTITY.md for personalized responses. */
 export function getAssistantName(): string | null {
-  try {
-    const path = getWorkspacePromptPath("IDENTITY.md");
-    if (!existsSync(path)) {
-      return null;
-    }
-    const content = readFileSync(path, "utf-8");
-    return parseIdentityFields(content).name || null;
-  } catch {
-    return null;
-  }
+  return getConfigReadOnly().identity?.name || null;
+}
+
+export function getIdentityFields(markdown: string) {
+  const identity = getConfigReadOnly().identity;
+  return {
+    ...parseIdentityFields(markdown),
+    name: identity?.name ?? "",
+    emoji: identity?.emoji ?? "",
+  };
 }
 
 /**
