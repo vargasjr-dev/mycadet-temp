@@ -14,6 +14,6 @@ The greeting rubric sends the final visible reply and its two identity questions
 
 For local runs, set `BASETEN_API_KEY` in the runner environment with access to `decision-models/baseten-elephant-9b-latest`. This also applies when the Cadet runs on local Ollama. Rubrics with only deterministic checks need no Baseten credentials.
 
-The manual **Evals** workflow uses [workload identity federation](https://docs.baseten.co/organization/workload-identity). It requests a GitHub OIDC token with audience `https://api.baseten.co` at grading time and exchanges it for a short-lived Baseten token. The public trust rule ID defaults to this repo's rule. Set the Actions variable `BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID` to override it.
+The manual **Evals** workflow uses [workload identity federation](https://docs.baseten.co/organization/workload-identity). It requests a GitHub OIDC token with audience `https://api.baseten.co` at grading time and exchanges it for a short-lived Baseten token. The workflow requires the repository variable `BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID`, managed by Terraform in `mycadet-cloud`.
 
 Scope the service account to Elephant. The current rule trusts manual workflows on branches in this repository. Anyone who can run a modified workflow on such a branch can use that access.
