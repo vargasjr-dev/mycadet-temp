@@ -1,6 +1,5 @@
 import { isPluginDisabled } from "../plugins/disabled-state.js";
 import { getLogger } from "../util/logger.js";
-import { computerActions } from "./computer-use/actions.js";
 import { toProviderSafeToolName } from "./provider-tool-name.js";
 import { finalizeTool } from "./tool-defaults.js";
 import { explicitTools } from "./tool-manifest.js";
@@ -129,9 +128,6 @@ function withProviderSafeToolName(tool: Tool): Tool {
 const finalizedByDefinition = new WeakMap<ToolDefinition, Tool>();
 
 function isReservedToolName(name: string): boolean {
-  if (computerActions.has(name)) {
-    return true;
-  }
   if (!name.startsWith("harness_")) {
     return false;
   }
@@ -176,7 +172,7 @@ export function registerTool(definition: ToolDefinition): void {
  */
 export async function resolveTool(name: string): Promise<Tool | undefined> {
   await initializeTools();
-  return getTool(name);
+  return tools.get(name);
 }
 
 /**
@@ -187,10 +183,9 @@ export async function resolveTool(name: string): Promise<Tool | undefined> {
  * initialized; use {@link resolveTool} when readiness is not already guaranteed.
  */
 export function getTool(name: string): Tool | undefined {
-  return computerActions.get(name) ?? tools.get(name);
+  return tools.get(name);
 }
 
-/** Desktop actions are internal to clients exec and never advertised. */
 export function getAllTools(): Tool[] {
   return Array.from(tools.values());
 }
@@ -232,9 +227,7 @@ export function getEnabledTools(): Tool[] {
  * registry is the single source of truth for ownership.
  */
 export function getToolOwner(name: string): OwnerInfo | undefined {
-  return computerActions.has(name)
-    ? DEFAULT_TOOL_OWNER
-    : ownersByName.get(name);
+  return ownersByName.get(name);
 }
 
 /**

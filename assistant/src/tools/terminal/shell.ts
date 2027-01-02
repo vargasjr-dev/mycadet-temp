@@ -9,6 +9,7 @@ import { wakeAgentForOpportunity } from "../../runtime/agent-wake.js";
 import { broadcastMessage } from "../../runtime/assistant-event-hub.js";
 import { conversationRevealNonce } from "../../runtime/reveal-nonce.js";
 import { redactSecrets } from "../../security/secret-scanner.js";
+import { bindSubagentShell } from "../../subagent/cli-context.js";
 import {
   terminateProcessTree,
   watchShellProcessStart,
@@ -52,7 +53,6 @@ import type {
   ToolDefinition,
   ToolExecutionResult,
 } from "../types.js";
-import { bindForegroundShell } from "./cli-context.js";
 import { buildBashEnv } from "./safe-env.js";
 
 /** Build a credential ref resolution trace for diagnostic logging. */
@@ -547,9 +547,9 @@ export const shellTool = {
     // -----------------------------------------------------------------------
     // Foreground mode: await the process and return its output.
     // -----------------------------------------------------------------------
-    const binding = bindForegroundShell(context);
+    const binding = bindSubagentShell(context);
     if (binding) {
-      env.__CADET_SHELL_CALL = binding.handle;
+      env.__CADET_SUBAGENT_CALL = binding.handle;
     }
     return new Promise<ToolExecutionResult>((resolve) => {
       let timedOut = false;
@@ -614,7 +614,6 @@ export const shellTool = {
 
         resolve({
           content: fmtResult.content,
-          ...binding?.desktopResult,
           isError: fmtResult.isError,
           status: fmtResult.status,
         });

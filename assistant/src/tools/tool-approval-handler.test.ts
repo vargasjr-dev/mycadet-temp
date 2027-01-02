@@ -208,23 +208,6 @@ describe("ToolApprovalHandler / pre-exec gate grant check", () => {
     expectedFailure = undefined;
   });
 
-  test("desktop actions require a matching daemon dispatch even without a wire allowlist", async () => {
-    for (const clientAction of [
-      undefined,
-      "computer_use_click",
-      "computer_use_observe",
-    ]) {
-      const result = await handler.checkPreExecutionGates(
-        "computer_use_observe",
-        { target: "connected-computer", target_client_id: "mac" },
-        makeContext({ trustClass: "guardian", clientAction }),
-        "low",
-        Date.now(),
-      );
-      expect(result.allowed).toBe(clientAction === "computer_use_observe");
-    }
-  });
-
   test("untrusted actor + matching tool_signature grant -> allow", async () => {
     const toolName = "bash";
     const input = { command: "ls -la" };
@@ -1308,7 +1291,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
   test("a bundled skill's side-effect tool is still lifted", async () => {
     setCell("high");
     unregisterSkillTools("some-skill");
-    registerSkillTools("skill-management", [fakeSkillTool]);
+    registerSkillTools("subagent", [fakeSkillTool]);
     try {
       const result = await handler.checkPreExecutionGates(
         "document_create",
@@ -1320,7 +1303,7 @@ describe("ToolApprovalHandler / approval cell lifts the sensitive-tool floor", (
 
       expect(result.allowed).toBe(true);
     } finally {
-      unregisterSkillTools("skill-management");
+      unregisterSkillTools("subagent");
       registerSkillTools("some-skill", [fakeSkillTool, fakeTools.acme_send]);
     }
   });

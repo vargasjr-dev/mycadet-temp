@@ -44,7 +44,6 @@ import { createOrReuseToolGrantRequest } from "../runtime/tool-grant-request-hel
 import { redactSecrets } from "../security/secret-scanner.js";
 import { computeToolApprovalDigest } from "../security/tool-approval-digest.js";
 import { getLogger } from "../util/logger.js";
-import { computerActions } from "./computer-use/actions.js";
 import { resolveExecutionTarget } from "./execution-target.js";
 import { safeTimeoutMs } from "./execution-timeout.js";
 import { channelCoordinatesFromToolContext } from "./policy-context.js";
@@ -849,12 +848,7 @@ export class ToolApprovalHandler {
     // "unknown tool" gate further down. Looking it up here also means the
     // sandbox/host routing reflects the tool actually registered under this
     // name at execution time.
-    // A lookup for risk classification does not authorize direct tool calls,
-    // even in callers without a turn allowlist.
-    const tool =
-      computerActions.has(name) && context.clientAction !== name
-        ? undefined
-        : getTool(name);
+    const tool = getTool(name);
     const executionTarget = resolveExecutionTarget(
       tool ?? { name },
       input,
@@ -922,7 +916,7 @@ export class ToolApprovalHandler {
     if (!tool) {
       const allowedToolNames = context.allowedToolNames;
       // List every registered tool. Tools that need an external resolver
-      // (computer-use, ui-surface, etc.) now return a structured error
+      // (ui-surface, etc.) now return a structured error
       // from their `execute()` when no resolver is connected, rather than
       // being filtered out here — listing them surfaces a clearer path
       // than hiding their names entirely.

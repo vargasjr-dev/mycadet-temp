@@ -1,31 +1,25 @@
 import { cliIpcCall } from "./cli-client.js";
 
-export function clientActionName(action: string) {
-  if (action === "bash") {
-    return "host_bash";
-  }
-  return (
-    "computer_use_" +
-    (action === "type" ? "type_text" : action.replaceAll("-", "_"))
-  );
-}
-
 export const CLIENT_EXEC_METHOD = "client_exec";
 export async function invokeClientExec(
   target: string,
   action: string,
   input: Record<string, unknown>,
+  capture = false,
 ) {
-  const handle = process.env.__CADET_SHELL_CALL;
-  if (!handle) {
-    throw new Error(
-      "Run assistant clients exec in a foreground assistant bash call.",
-    );
+  const conversationId = process.env.__CONVERSATION_ID;
+  const nonce = process.env.__REVEAL_NONCE;
+  if (!conversationId || !nonce) {
+    throw new Error("Run clients exec from an active assistant conversation.");
   }
-  const response = await cliIpcCall<{ content: string; isError: boolean }>(
+  const response = await cliIpcCall<{
+    content: string;
+    isError: boolean;
+    screenshot?: string;
+  }>(
     CLIENT_EXEC_METHOD,
-    { body: { handle, target, action, input } },
-    { cancelOnDisconnect: true },
+    { body: { conversationId, nonce, target, action, input, capture } },
+    { cancelOnDisconnect: true, timeoutMs: 120000 },
   );
   if (!response.ok || !response.result) {
     throw new Error(response.error ?? "Missing client result");

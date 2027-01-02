@@ -1,8 +1,9 @@
+import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 import type { Command } from "commander";
 
-import { clientActionName, invokeClientExec } from "../../ipc/client-exec.js";
+import { invokeClientExec } from "../../ipc/client-exec.js";
 import { shouldOutputJson, writeError, writeOutput } from "../output.js";
 
 const positionals = new Map([
@@ -27,27 +28,21 @@ export async function actionInput(
       ? { argv: args }
       : { command: args[0] };
   }
-  const { default: definitions } = await import(
-    "../../tools/computer-use/actions.json",
-    { with: { type: "json" } }
-  );
-  const entry = definitions.tools.find(
-    (t) => t.name === clientActionName(action),
-  );
+  const { desktopAction } = await import("../../clients/actions.js");
+  const entry = desktopAction(action);
   if (!entry) {
     throw new Error("Unknown action. See assistant clients exec --help.");
   }
-  // Parse only the selected action's fields. Routing belongs to the outer command.
-  const fields = new Map(
-    Object.entries(entry.input_schema.properties).filter(
-      ([key]) => key !== "target" && key !== "target_client_id",
-    ),
-  );
+  const fields = new Map(Object.entries(entry.schema.properties));
+  fields.delete("include_screenshot");
   const options: Record<string, { type: "boolean" | "string" }> = {};
   for (const [key, field] of fields) {
     options[key.replaceAll("_", "-")] = {
       type: field.type === "boolean" ? "boolean" : "string",
     };
+  }
+  if (!["point-at", "clear-marks", "done", "respond"].includes(action)) {
+    options.output = { type: "string" };
   }
   const parsed = parseArgs({ args, options, allowPositionals: true });
   const input: Record<string, unknown> = {};
@@ -87,6 +82,7 @@ export async function actionInput(
 
 export function registerClientExec(cmd: Command) {
   cmd
+    .addHelpText("after", () => clientHelp(cmd.args[1]))
     .allowUnknownOption()
     .action(async (target: string, action: string, args: string[]) => {
       try {
@@ -95,9 +91,28 @@ export function registerClientExec(cmd: Command) {
           args,
           process.argv.includes("--"),
         );
-        const result = await invokeClientExec(target, action, input);
+        const { output, ...argsForClient } = input;
+        const capture = typeof output === "string";
+        if (capture && (await Bun.file(output).exists())) {
+          throw new Error("Choose a new file for --output.");
+        }
+        const result = await invokeClientExec(
+          target,
+          action,
+          argsForClient,
+          capture,
+        );
         if (result.isError) {
           throw new Error(result.content);
+        }
+        if (capture) {
+          if (!result.screenshot) {
+            throw new Error("The client returned no screenshot.");
+          }
+          await writeFile(output, Buffer.from(result.screenshot, "base64"), {
+            flag: "wx",
+            mode: 0o600,
+          });
         }
         if (shouldOutputJson(cmd)) {
           writeOutput(cmd, { output: result.content });
@@ -109,4 +124,73 @@ export function registerClientExec(cmd: Command) {
         writeError(cmd, error instanceof Error ? error.message : String(error));
       }
     });
+}
+
+const examples = new Map([
+  ["bash", 'bash "pwd" | bash -- git log --oneline -5'],
+  [
+    "observe",
+    "observe [--full-tree] [--capture-window-id ID] [--output file.jpg]\nWindow capture scopes only this observation.",
+  ],
+  [
+    "click",
+    "click (--element-id ID | --x X --y Y) [--click-type single|double|right]",
+  ],
+  ["type", 'type "Hello"'],
+  ["key", 'key "cmd+c"'],
+  ["wait", "wait --duration-ms 500"],
+  [
+    "scroll",
+    "scroll --direction down [--amount 1] [--element-id ID | --x X --y Y]",
+  ],
+  [
+    "drag",
+    "drag --x X --y Y --to-x X --to-y Y  (or --element-id ID --to-element-id ID)",
+  ],
+  ["open-app", 'open-app "Calculator"'],
+  ["run-applescript", 'run-applescript "get volume settings"'],
+  [
+    "sequence",
+    `sequence --actions '[{"action":"key","key":"enter"}]' (1–10 steps)`,
+  ],
+  [
+    "point-at",
+    `point-at --marks '[{"target":"Save","caption":"Click Save"}]' (live screen share)`,
+  ],
+  ["clear-marks", "clear-marks"],
+  ["done", "done [summary]"],
+  ["respond", 'respond "answer"'],
+]);
+function clientHelp(action?: string) {
+  const example = action && examples.get(action);
+  if (!example) {
+    return (
+      "\nUse an ID from `assistant clients list`, `default` for the only eligible client, or `assistant-desktop`.\nActions: " +
+      [...examples.keys()].join(", ") +
+      "\nSee <action> --help."
+    );
+  }
+  const notes = ["\nassistant clients exec <client> " + example];
+  if (["click", "drag", "scroll"].includes(action)) {
+    notes.push(
+      "Prefer fresh element IDs. Scale screenshot pixels to screen points.",
+    );
+  }
+  if (
+    ["click", "drag", "scroll", "type", "key", "wait", "sequence"].includes(
+      action,
+    )
+  ) {
+    notes.push(
+      "On assistant-desktop pass --observation-id from the latest observation.",
+    );
+  }
+  if (
+    !["bash", "point-at", "clear-marks", "done", "respond"].includes(action)
+  ) {
+    notes.push(
+      "Save a screenshot with --output <new-file>. Read it with file_read.",
+    );
+  }
+  return notes.join("\n");
 }

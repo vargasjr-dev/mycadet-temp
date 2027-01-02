@@ -15,6 +15,7 @@
  */
 import { v4 as uuid } from "uuid";
 
+import { POINT_AT_PROXY_TOOL } from "../clients/target.js";
 import { getConfig } from "../config/loader.js";
 import { escapeAxTreeContent } from "../context/outbound-sanitize.js";
 import type { ContentBlock } from "../providers/types.js";
@@ -28,7 +29,6 @@ import {
   register,
   resolvePendingInteraction,
 } from "../runtime/pending-interactions.js";
-import { POINT_AT_PROXY_TOOL } from "../tools/computer-use/skill-proxy-bridge.js";
 import type { ToolExecutionResult } from "../tools/types.js";
 import { AssistantError, ErrorCode } from "../util/errors.js";
 import { getLogger } from "../util/logger.js";
@@ -50,7 +50,7 @@ const CONSECUTIVE_UNCHANGED_WARNING_THRESHOLD = 2;
 const SEQUENCE_TOOL = "computer_use_sequence";
 
 const SCREENSHOT_OMITTED_MESSAGE =
-  "Screenshot omitted: the accessibility tree above is current. Use observe --include-screenshot to see the screen.";
+  "Screenshot omitted: the accessibility tree above is current. Use observe --output <new-file> and read it with file_read.";
 
 // computer_use_key combos that change only selection/cursor/clipboard state.
 // The AX tree models none of these, so they always produce an empty diff and

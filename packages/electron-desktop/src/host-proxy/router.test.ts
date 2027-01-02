@@ -63,6 +63,34 @@ describe("host-proxy-router", () => {
       __testing.setRuntime(testRuntime);
     });
 
+    for (const kind of ["host_cu", "host_bash"] as const) {
+      test(
+        kind + " only handles requests and cancels addressed to this device",
+        () => {
+          __testing.setRuntime({
+            ...testRuntime,
+            posterClientHeaders: () => ({ "X-Cadet-Client-Id": "mine" }),
+          });
+          const { poster, body } = capturingPoster();
+          const handleRequest = mock(() => undefined);
+          const handleCancel = mock(() => undefined);
+          setExecutor(kind, { handleRequest, handleCancel });
+          for (const targetClientId of ["other", "mine"]) {
+            for (const action of ["request", "cancel"]) {
+              __testing.dispatchMessage(
+                { type: kind + "_" + action, requestId: "req", targetClientId },
+                poster,
+              );
+            }
+            const count = targetClientId === "mine" ? 1 : 0;
+            expect(handleRequest).toHaveBeenCalledTimes(count);
+            expect(handleCancel).toHaveBeenCalledTimes(count);
+            expect(body()).toBeNull();
+          }
+        },
+      );
+    }
+
     test("routes request to registered executor", () => {
       const handled: string[] = [];
       setExecutor("host_bash", {

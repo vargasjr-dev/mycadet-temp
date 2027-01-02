@@ -1,7 +1,14 @@
+import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { mock, spyOn } from "bun:test";
 
-import { makeContext } from "../../__tests__/helpers/subagent-tools.js";
+import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import { useTestEnv } from "../../__tests__/helpers/test-env.js";
+import * as desktop from "../../clients/desktop.js";
+import {
+  deleteConversation,
+  setConversation,
+} from "../../daemon/conversation-registry.js";
 import {
   finishMigrations,
   resetReadinessForTest,
@@ -10,39 +17,31 @@ import { startCliIpcServer } from "../../ipc/assistant-server.js";
 import { invokeClientExec } from "../../ipc/client-exec.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { setHubClientsForTesting } from "../../runtime/assistant-event-hub.js";
-import { bindForegroundShell } from "../../tools/terminal/cli-context.js";
+import { conversationRevealNonce } from "../../runtime/reveal-nonce.js";
+import { ToolExecutor } from "../../tools/executor.js";
+import { initializeTools } from "../../tools/registry.js";
 import { shellTool } from "../../tools/terminal/shell.js";
 import type { ToolContext } from "../../tools/types.js";
 import { runCliCommand } from "./__tests__/cli-test-harness.js";
 import { registerClientsCommand } from "./clients.js";
 import { actionInput } from "./clients-exec.js";
 
-useTestEnv("__CADET_SHELL_CALL", "IS_CLOUD", "IS_CONTAINERIZED");
+useTestEnv(
+  "__CONVERSATION_ID",
+  "__REVEAL_NONCE",
+  "IS_CLOUD",
+  "IS_CONTAINERIZED",
+);
 let stop: () => void;
-let binding: ReturnType<typeof bindForegroundShell>;
+const id = "client-exec-test";
+let guardian = true;
+let controller: AbortController;
 const calls: { name: string; input: Record<string, unknown> }[] = [];
 const context: ToolContext = {
-  ...makeContext("client-exec-test"),
+  conversationId: id,
   sourceActorPrincipalId: "alice",
   trustClass: "guardian",
   workingDir: import.meta.dir,
-  executeClientAction: async (name, input) => {
-    calls.push({ name, input });
-    return {
-      content: "tree",
-      isError: false,
-      contentBlocks: [
-        {
-          type: "image",
-          source: {
-            type: "base64",
-            media_type: "image/jpeg",
-            data: "aW1hZ2U=",
-          },
-        },
-      ],
-    };
-  },
 };
 function connect(...ids: string[]) {
   setHubClientsForTesting({
@@ -57,17 +56,63 @@ function connect(...ids: string[]) {
 }
 beforeAll(async () => {
   await initializeDb();
+  await initializeTools();
 }, 30000);
 beforeEach(async () => {
   finishMigrations();
   stop = await startCliIpcServer();
   calls.length = 0;
   connect("mac", "other");
-  binding = bindForegroundShell(context);
-  process.env.__CADET_SHELL_CALL = binding!.handle;
+  guardian = true;
+  controller = new AbortController();
+  setConversation(
+    id,
+    asConversation({
+      conversationId: id,
+      getTurnActorPrincipalId: () => "alice",
+      getTurnTrust: () => ({
+        trustClass: guardian ? "guardian" : "unknown",
+        sourceChannel: "cadet",
+      }),
+      transportInterface: "macos",
+      allowedToolNames: new Set(["bash", "host_bash"]),
+      hasNoClient: false,
+      skillProjectionState: new Map(),
+      abortController: controller,
+      workingDir: import.meta.dir,
+    }),
+  );
+  process.env.__CONVERSATION_ID = id;
+  process.env.__REVEAL_NONCE = conversationRevealNonce(id);
+  spyOn(ToolExecutor.prototype, "execute").mockImplementation(
+    async (name, input) => {
+      calls.push({ name, input });
+      return { content: "ok", isError: false };
+    },
+  );
+  spyOn(desktop, "dispatchDesktopAction").mockImplementation(
+    async (_ctx, name, input) => {
+      calls.push({ name, input });
+      return {
+        content: "tree",
+        isError: false,
+        contentBlocks: [
+          {
+            type: "image",
+            source: {
+              type: "base64",
+              media_type: "image/jpeg",
+              data: "aW1hZ2U=",
+            },
+          },
+        ],
+      };
+    },
+  );
 });
 afterEach(() => {
-  binding?.close();
+  deleteConversation(id);
+  mock.restore();
   stop?.();
   resetReadinessForTest();
   setHubClientsForTesting();
@@ -151,7 +196,7 @@ test("invalid or conflicting destinations fail closed at both boundaries", async
   expect((await run("mac", "sequence", "--actions", "[]")).exitCode).toBe(1);
   connect();
   expect((await run("default", "observe")).exitCode).toBe(1);
-  binding?.close();
+  process.env.__REVEAL_NONCE = "wrong";
   connect("mac");
   expect((await run("mac", "observe")).exitCode).toBe(1);
   expect(calls).toEqual([]);
@@ -173,24 +218,39 @@ test("virtual input stays on the assistant desktop", async () => {
   });
   expect(calls[0]?.input).not.toHaveProperty("target_client_id");
 });
-test("foreground shell receives image alongside text, never encoded in stdout", async () => {
+test("untrusted turns cannot dispatch desktop or host commands", async () => {
+  guardian = false;
+  expect((await run("mac", "observe")).exitCode).toBe(1);
+  expect((await run("mac", "bash", "pwd")).exitCode).toBe(1);
+  expect(calls).toEqual([]);
+});
+test("cancelled and expired conversations cannot dispatch", async () => {
+  controller.abort();
+  expect((await run("mac", "observe")).exitCode).toBe(1);
+  deleteConversation(id);
+  expect((await run("mac", "observe")).exitCode).toBe(1);
+  expect(calls).toEqual([]);
+});
+test("screenshots are opt-in files, never shell content blocks", async () => {
+  const output = join(process.env.CADET_WORKSPACE_DIR!, "test-shot.jpg");
   const result = await shellTool.execute(
     {
       command:
         '"' +
         process.execPath +
-        '" ../../cli.ts clients exec mac observe --include-screenshot',
+        '" ../../cli.ts clients exec mac observe --output "' +
+        output +
+        '"',
       activity: "Inspect screen",
     },
     context,
   );
   expect(result.content.trim()).toBe("tree");
-  expect(result.contentBlocks?.[0]).toMatchObject({
-    type: "image",
-    source: { data: "aW1hZ2U=" },
-  });
-  expect(result.computerUseToolName).toBe("computer_use_observe");
+  expect(result.contentBlocks).toBeUndefined();
+  expect(await Bun.file(output).text()).toBe("image");
   expect(calls[0]?.input.include_screenshot).toBe(true);
+  expect(calls[0]?.input).not.toHaveProperty("output");
+  expect((await run("mac", "observe", "--output", output)).exitCode).toBe(1);
 }, 30000);
 test("CLI parses action-specific arguments", async () => {
   expect(await actionInput("scroll", ["--direction", "down"])).toMatchObject({

@@ -25,8 +25,7 @@ import { getAllDefaultPluginNames } from "../plugins/defaults/main.js";
 import { isPluginDisabled } from "../plugins/disabled-state.js";
 import type { Message } from "../providers/types.js";
 import { registerConversationSender } from "../tools/browser/browser-screencast.js";
-import { supportsClientOsForSkillTool } from "../tools/client-os.js";
-import { computerActions } from "../tools/computer-use/actions.js";
+import { supportsClientOs } from "../tools/client-os.js";
 import type { ToolExecutor } from "../tools/executor.js";
 import {
   getAllPluginToolDefinitions,
@@ -78,10 +77,7 @@ import {
 } from "./doordash-steps.js";
 import { runPostExecutionSideEffects } from "./tool-side-effects.js";
 import { FALLBACK_TURN_TRUST, resolveTrustClass } from "./trust-context.js";
-import {
-  virtualDesktopContext,
-  type VirtualDesktopSource,
-} from "./virtual-desktop-context.js";
+import { type VirtualDesktopSource } from "./virtual-desktop-context.js";
 
 const log = getLogger("conversation-tool-setup");
 
@@ -181,7 +177,7 @@ export function getEffectiveEnabledPluginSet(conv: {
  * (`subagentDenySideEffects`). This is a strict fail-safe allowlist
  * of tools known to be read-only. Everything else is refused, because:
  * - A side-effect denylist is inherently incomplete — low-risk core mutators
- *   (`remember`, `notify_parent`, `computer_use_*`, `delete_memory_page`, …) are
+ *   (`remember`, `notify_parent`, `delete_memory_page`, …) are
  *   not on the core side-effect name list.
  * - `defaultRiskLevel` on skill/MCP/plugin/workspace tools is an author-asserted
  *   permission band, NOT a read-only guarantee; a "low" sandbox extension tool
@@ -514,62 +510,6 @@ export function createToolExecutor(
       },
     };
 
-    // Bind client execution to an interactive foreground shell, preserving the
-    // turn's trust snapshot. Check the actual action independently of Bash.
-    if (
-      executionName === "bash" &&
-      toolContext.isInteractive &&
-      !ctx.subagentDenySideEffects &&
-      toolContext.transportInterface &&
-      toolContext.transportInterface !== "chrome-extension"
-    ) {
-      toolContext.executeClientAction = async (action, args, signal) => {
-        const hostShell = action === "host_bash";
-        const excluded = getConfig().tools.exclude;
-        if (
-          (hostShell
-            ? !toolContext.allowedToolNames?.has(action) ||
-              getToolOwner(action)?.kind !== "default"
-            : !computerActions.has(action)) ||
-          excluded.includes(action) ||
-          excluded.includes("bash") ||
-          !isToolActiveForContext(action, ctx) ||
-          !isToolActiveForContext("bash", ctx) ||
-          (ctx.subagentAllowedTools && !ctx.subagentAllowedTools.has(action))
-        ) {
-          return {
-            content: "Client action unavailable for this turn.",
-            isError: true,
-          };
-        }
-        const rejection =
-          rejectNonAllowlistedTool(action) ?? rejectUnattendedHostTool(action);
-        if (rejection) {
-          return rejection;
-        }
-        signal.throwIfAborted();
-        const inner: ToolContext = {
-          ...toolContext,
-          signal,
-          clientAction: action,
-          allowedToolNames: new Set([action]),
-          executeClientAction: undefined,
-          subagentOperations: undefined,
-          onOutput: undefined,
-          proxyToolResolver: (name, input) =>
-            surfaceProxyResolver(ctx, name, input, signal, toolUseId),
-        };
-        recordToolDispatch();
-        const result = await executor.execute(action, args, inner);
-        recordToolResult(action, args, result);
-        if (inner.approvedViaPrompt) {
-          ctx.approvedViaPromptThisTurn = true;
-        }
-        void runPostExecutionSideEffects(action, args, result, { ctx });
-        return result;
-      };
-    }
-
     // Intercept skill_execute: extract the real tool name and input, then
     // route through the full executor pipeline so the underlying tool's
     // risk level, permission checks, hooks, and lifecycle events all fire
@@ -804,13 +744,7 @@ function isToolSupportedOnClientOs(
   if (!supportedClientOs) {
     return true;
   }
-  const { clientOs, transportInterface } = resolveTurnClientOs(ctx);
-  return supportsClientOsForSkillTool(supportedClientOs, name, {
-    clientOs,
-    transportInterface,
-    sourceActorPrincipalId: ctx.getTurnActorPrincipalId?.(),
-    trustClass: virtualDesktopContext(ctx).trustClass,
-  });
+  return supportsClientOs(supportedClientOs, resolveTurnClientOs(ctx).clientOs);
 }
 
 /**

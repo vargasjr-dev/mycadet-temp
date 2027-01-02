@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
@@ -52,42 +52,9 @@ import type { RouteHandlerArgs } from "./types.js";
 
 useGuardianDeliveryRequests(() => deriveGuardianDeliveries());
 
-import * as permissions from "../../permissions/checker.js";
-
 await initializeDb();
 
 const testWorkspaceDir = process.env.CADET_WORKSPACE_DIR!;
-
-test("permission simulation resolves the computer-use target from input", async () => {
-  const classify = spyOn(permissions, "classifyRisk").mockResolvedValue({
-    level: RiskLevel.Low,
-    reason: "Test classification",
-    matchType: "registry",
-    scopeOptions: [],
-  });
-  const check = spyOn(permissions, "check").mockResolvedValue({
-    decision: "allow",
-    reason: "Test decision",
-  });
-  try {
-    for (const target of ["assistant-desktop", "connected-computer"]) {
-      const result = await getHandler(
-        "tools/simulate-permission",
-        "POST",
-      )(makeArgs({}, { toolName: "computer_use_observe", input: { target } }));
-      expect(result).toMatchObject({
-        success: true,
-        executionTarget: target === "assistant-desktop" ? "sandbox" : "host",
-      });
-      expect(check.mock.calls.at(-1)?.[3]?.executionTarget).toBe(
-        target === "assistant-desktop" ? "sandbox" : "host",
-      );
-    }
-  } finally {
-    classify.mockRestore();
-    check.mockRestore();
-  }
-});
 
 function resetContactTables(): void {
   const sqlite = getSqlite();

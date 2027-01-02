@@ -8,7 +8,7 @@ export async function invokeSubagentCommand(
   action: string,
   input: Record<string, unknown>,
 ) {
-  const handle = process.env.__CADET_SHELL_CALL;
+  const handle = process.env.__CADET_SUBAGENT_CALL;
   if (!handle) {
     return {
       isError: true,

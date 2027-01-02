@@ -1,8 +1,8 @@
 import {
   isVirtualDesktopCloud,
   shouldUseVirtualDesktop,
-} from "../../desktop/virtual-desktop-feature.js";
-import type { ExecutionTarget } from "../tool-types.js";
+} from "../desktop/virtual-desktop-feature.js";
+export const POINT_AT_PROXY_TOOL = "computer_use_point_at";
 
 export function computerUseTarget(
   input: Record<string, unknown>,
@@ -26,17 +26,4 @@ export function computerUseTarget(
     throw new Error("observation_id only applies to the assistant desktop");
   }
   return target;
-}
-
-export function computerUseExecutionTarget(
-  input: Record<string, unknown>,
-  context?: Parameters<typeof shouldUseVirtualDesktop>[0],
-): ExecutionTarget {
-  try {
-    return computerUseTarget(input, context) === "assistant-desktop"
-      ? "sandbox"
-      : "host";
-  } catch {
-    return "host";
-  }
 }

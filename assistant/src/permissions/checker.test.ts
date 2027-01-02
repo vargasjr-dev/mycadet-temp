@@ -26,7 +26,6 @@ import { z } from "zod";
 
 import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
-import { COMPUTER_USE_TOOL_NAMES } from "../__tests__/test-support/computer-use-skill-harness.js";
 import * as envRegistry from "../config/env-registry.js";
 import * as gates from "../config/memory-v3-gate.js";
 import * as skillsModule from "../config/skills.js";
@@ -155,21 +154,6 @@ const loadSkillCatalogSpy = spyOn(
     source: "bundled",
   },
 ]);
-
-// Register CU tools so check() can look them up in the tool registry
-// instead of falling through to Medium (unknown tool).
-
-for (const name of COMPUTER_USE_TOOL_NAMES) {
-  registry.registerTool({
-    name,
-    description: name,
-    category: "computer-use",
-    defaultRiskLevel: RiskLevel.Low,
-    executionTarget: "host",
-    input_schema: { type: "object", properties: {} },
-    execute: async () => ({ content: "ok", isError: false }),
-  });
-}
 
 function writeSkill(
   skillId: string,
@@ -340,26 +324,6 @@ describe("Permission Checker", () => {
       expect(result.decision).toBe("prompt");
     });
 
-    test("computer_use_click high risk → prompt", async () => {
-      mockRisk("high");
-      const result = await check(
-        "computer_use_click",
-        { reasoning: "Click the save button" },
-        "/tmp",
-      );
-      expect(result.decision).toBe("prompt");
-    });
-
-    test("computer_use_observe high risk → prompt", async () => {
-      mockRisk("high");
-      const result = await check(
-        "computer_use_observe",
-        { reason: "Check current screen state before acting" },
-        "/tmp",
-      );
-      expect(result.decision).toBe("prompt");
-    });
-
     test("network_request prompts without a matching rule (medium risk)", async () => {
       mockRisk("medium");
       const result = await check(
@@ -513,9 +477,6 @@ describe("Permission Checker", () => {
       const workingDir = join(homedir(), "projects", "myapp");
       expect(generateScopeOptions(workingDir, "web_fetch")).toHaveLength(0);
       expect(generateScopeOptions(workingDir, "skill_load")).toHaveLength(0);
-      expect(
-        generateScopeOptions(workingDir, "computer_use_click"),
-      ).toHaveLength(0);
       expect(
         generateScopeOptions(workingDir, "my_custom_mcp_tool"),
       ).toHaveLength(0);

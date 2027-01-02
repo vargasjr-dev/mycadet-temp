@@ -232,8 +232,6 @@ export type AgentEvent =
       };
       status?: string;
       contentBlocks?: ContentBlock[];
-      /** Daemon provenance for the last desktop screenshot in a Bash call. */
-      computerUseToolName?: string;
       riskLevel?: string;
       riskReason?: string;
       matchedTrustRuleId?: string;
@@ -691,8 +689,6 @@ export type LoopToolExecutor = (
   };
   status?: string;
   contentBlocks?: ContentBlock[];
-  /** Daemon provenance for the last desktop screenshot in a Bash call. */
-  computerUseToolName?: string;
   sensitiveBindings?: SensitiveOutputBinding[];
   yieldToUser?: boolean;
   riskLevel?: string;
@@ -828,9 +824,6 @@ function toolResultEventFields(
     diff: result.diff,
     status: result.status,
     contentBlocks: result.contentBlocks,
-    ...(result.computerUseToolName
-      ? { computerUseToolName: result.computerUseToolName }
-      : {}),
     riskLevel: result.riskLevel,
     riskReason: result.riskReason,
     matchedTrustRuleId: result.matchedTrustRuleId,

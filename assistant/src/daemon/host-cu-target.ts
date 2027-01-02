@@ -3,7 +3,7 @@
  * when none can.
  *
  * Shared because there are two doors into the same proxy: normal tool
- * resolution (`surfaceProxyResolver`) and the standalone `HostCuProxy.request`
+ * resolution (`dispatchDesktopAction`) and the standalone `HostCuProxy.request`
  * that callers reach directly. They resolved the same thing twice, and the
  * copies had to be changed in lockstep every time the routing moved. One of
  * them drifting is not a visible failure: it is a request quietly sent to a
@@ -17,13 +17,13 @@
  * preactivation.
  */
 
+import { POINT_AT_PROXY_TOOL } from "../clients/target.js";
 import { assistantEventHub } from "../runtime/assistant-event-hub.js";
 import {
   ambiguousSameUserError,
   enforceSameActorOrErrorResult,
   pickSameUserAutoResolve,
 } from "../runtime/auth/same-actor.js";
-import { POINT_AT_PROXY_TOOL } from "../tools/computer-use/skill-proxy-bridge.js";
 
 /**
  * The two capabilities this path can route on. Narrower than
