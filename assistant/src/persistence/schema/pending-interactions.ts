@@ -10,7 +10,9 @@ export const pendingInteractions = sqliteTable(
     toolName: text("tool_name"),
     riskLevel: text("risk_level"),
     prompt: text("prompt", { mode: "json" }),
-    answer: text("answer", { enum: ["accepted", "dismissed"] }),
+    expiresAt: integer("expires_at"),
+    reply: text("reply"),
+    answer: text("answer", { enum: ["accepted", "dismissed", "replied"] }),
   },
   (table) => [
     index("pending_interactions_conversation_kind").on(

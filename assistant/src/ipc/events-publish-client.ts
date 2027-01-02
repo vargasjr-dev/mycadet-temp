@@ -23,7 +23,8 @@ const log = getLogger("events-publish-client");
 export const EVENTS_PUBLISH_IPC_METHOD = "/events/publish";
 
 /**
- * Forward an event publish to the daemon over IPC. Best-effort: a transport
+ * Forward an event publish to the daemon over IPC. Requesters waiting on a
+ * reply require delivery. For ordinary invalidations a transport
  * failure is logged, not thrown — a dropped UI-invalidation must never surface
  * as a handler error (mirroring the local hub, whose subscriber failures are
  * isolated from the publisher).
@@ -31,11 +32,15 @@ export const EVENTS_PUBLISH_IPC_METHOD = "/events/publish";
 export async function forwardEventPublishToDaemon(
   event: AssistantEventEnvelope,
   options: AssistantEventPublishOptions | undefined,
+  delivery?: { required: boolean },
 ): Promise<void> {
   const result = await cliIpcCall(EVENTS_PUBLISH_IPC_METHOD, {
     body: { event, options },
   });
   if (!result.ok) {
+    if (delivery?.required) {
+      throw new Error(result.error ?? "Event delivery failed.");
+    }
     log.warn(
       { err: result.error, eventType: event.message?.type },
       "Failed to forward event publish to the daemon",

@@ -3,7 +3,6 @@ import { parseArgs } from "node:util";
 
 import type { Command } from "commander";
 
-import { invokeClientExec } from "../../ipc/client-exec.js";
 import { shouldOutputJson, writeError, writeOutput } from "../output.js";
 
 const positionals = new Map([
@@ -85,6 +84,10 @@ export function registerClientExec(cmd: Command) {
     .addHelpText("after", () => clientHelp(cmd.args[1]))
     .allowUnknownOption()
     .action(async (target: string, action: string, args: string[]) => {
+      const controller = new AbortController();
+      const interrupt = () => controller.abort();
+      process.once("SIGINT", interrupt);
+      process.once("SIGTERM", interrupt);
       try {
         const input = await actionInput(
           action,
@@ -96,11 +99,13 @@ export function registerClientExec(cmd: Command) {
         if (capture && (await Bun.file(output).exists())) {
           throw new Error("Choose a new file for --output.");
         }
+        const { invokeClientExec } = await import("../../clients/exec.js");
         const result = await invokeClientExec(
           target,
           action,
           argsForClient,
           capture,
+          controller.signal,
         );
         if (result.isError) {
           throw new Error(result.content);
@@ -122,6 +127,9 @@ export function registerClientExec(cmd: Command) {
       } catch (error) {
         process.exitCode = 1;
         writeError(cmd, error instanceof Error ? error.message : String(error));
+      } finally {
+        process.off("SIGINT", interrupt);
+        process.off("SIGTERM", interrupt);
       }
     });
 }

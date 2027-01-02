@@ -50,6 +50,16 @@ describe("forwardEventPublishToDaemon", () => {
     });
   });
 
+  test("required publishes surface failed delivery", async () => {
+    ipcResult = { ok: false, error: "connect failed" };
+    await expect(
+      forwardEventPublishToDaemon(
+        event(),
+        { targetClientId: "desktop" },
+        { required: true },
+      ),
+    ).rejects.toThrow("connect failed");
+  });
   test("does not throw when the IPC transport fails", async () => {
     ipcResult = { ok: false, error: "connect failed" };
     await expect(
