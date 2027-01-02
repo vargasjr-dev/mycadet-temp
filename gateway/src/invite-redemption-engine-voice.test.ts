@@ -7,7 +7,7 @@
  * the phone ACL side effect.
  *
  * The gateway DB is real (shared test preload); the assistant DB mirror is
- * mocked out — it is a best-effort info mirror and not under test here.
+ * captured at the IPC boundary to verify the best-effort channel write.
  */
 
 import {
@@ -20,21 +20,7 @@ import {
   test,
 } from "bun:test";
 
-// The engine's ACL side effect (upsertVerifiedContactChannel) dual-writes an
-// assistant-DB info mirror over IPC; stub it so tests never touch a socket.
-// Spread the actual module so untouched exports (assistantDbExec) stay
-// importable by later-loaded files when suites share a bun process.
-const actualAssistantDbProxy = await import("./db/assistant-db-proxy.js");
-mock.module("./db/assistant-db-proxy.js", () => ({
-  ...actualAssistantDbProxy,
-  assistantDbQuery: async () => [],
-  assistantDbRun: async () => {},
-}));
-
-// Capture the best-effort invite_redeemed daemon event (fired by the engine
-// on every real redeem) instead of dialing the assistant socket. Spread the
-// actual module so the real IpcHandlerError/IpcTransportError classes (and
-// untouched exports) stay importable by later-loaded files.
+// Capture the verified-channel mirror write without dialing the Assistant.
 let ipcCallAssistantCalls: Array<{ method: string; body: unknown }> = [];
 const actualAssistantClient = await import("./ipc/assistant-client.js");
 mock.module("./ipc/assistant-client.js", () => ({
@@ -201,12 +187,18 @@ describe("redeemVoiceInvite", () => {
     expect(channel?.verifiedVia).toBe("invite");
     expect(channel?.contactId).toBe("c1");
 
-    // The engine fires the daemon info-mirror event with the outcome verbatim.
     const mirrored = ipcCallAssistantCalls.filter(
-      (c) => c.method === "invite_redeemed",
+      (c) => c.method === "contacts_mirror_upsert_channel",
     );
     expect(mirrored).toHaveLength(1);
-    expect(mirrored[0].body).toEqual(result.outcome);
+    expect(mirrored[0].body).toMatchObject({
+      contactId: "c1",
+      channelId: channel?.id,
+      type: "phone",
+      address: CALLER,
+      externalChatId: CALLER,
+      displayName: "Curated Name",
+    });
   });
 
   test("falls back to friendName when the target contact has no curated displayName", async () => {
@@ -284,9 +276,11 @@ describe("redeemVoiceInvite", () => {
     expect(result.outcome.result).toBe("already_member");
     expect(inviteRow(inviteId).useCount).toBe(0);
     expect(inviteRow(inviteId).status).toBe("active");
-    // Nothing consumed → no daemon info-mirror event.
+    // Nothing consumed → no channel mirror write.
     expect(
-      ipcCallAssistantCalls.filter((c) => c.method === "invite_redeemed"),
+      ipcCallAssistantCalls.filter(
+        (c) => c.method === "contacts_mirror_upsert_channel",
+      ),
     ).toHaveLength(0);
   });
 

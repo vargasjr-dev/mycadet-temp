@@ -5,10 +5,8 @@
  * code against the gateway-canonical `ingress_invites` table, validates
  * lifecycle (status / expiry / use count / channel), gates on existing gateway
  * membership, claims the row atomically, and applies the verified-channel
- * ACL side effect — entirely inside the gateway. After a successful
- * redemption the daemon is notified best-effort (`invite_redeemed`) so it
- * can mirror the contact info row locally; the mirror never blocks the
- * ACL path.
+ * ACL side effect — entirely inside the gateway. The verified-channel helper
+ * mirrors the identity to the Assistant on a best-effort basis.
  *
  * Reply copy mirrors the daemon's invite redemption templates verbatim.
  */
@@ -26,7 +24,6 @@ import {
 } from "@mycadet/gateway-client";
 
 import { ContactStore, type IngressInviteRow } from "../db/contact-store.js";
-import { ipcCallAssistant } from "../ipc/assistant-client.js";
 import { getLogger } from "../logger.js";
 import { extractEmailReplyBody } from "./code-parsing.js";
 import {
@@ -355,7 +352,6 @@ async function finishRedemption(
       : {}),
     result: "redeemed",
   };
-  notifyDaemonInviteRedeemed(outcome);
   return {
     status: "redeemed",
     outcome,
@@ -479,25 +475,6 @@ export async function redeemVoiceInvite(params: {
     return VOICE_FAILURE;
   }
   return { status: result.status, outcome: result.outcome };
-}
-
-// ---------------------------------------------------------------------------
-// Daemon info-mirror event (best-effort)
-// ---------------------------------------------------------------------------
-
-/**
- * Notify the daemon of a successful redemption so it mirrors the contact
- * info row locally. Fired by {@link finishRedemption} on every `redeemed`
- * outcome (transports only map results to response envelopes).
- * Fire-and-forget: the info mirror must never block or fail the ACL path.
- */
-function notifyDaemonInviteRedeemed(outcome: InviteRedemptionOutcome): void {
-  void ipcCallAssistant("invite_redeemed", { body: outcome }).catch((err) => {
-    log.warn(
-      { err, inviteId: outcome.inviteId },
-      "invite_redeemed daemon info-mirror failed (best-effort)",
-    );
-  });
 }
 
 // ---------------------------------------------------------------------------

@@ -133,11 +133,8 @@ export type InviteRedemptionResult =
   (typeof INVITE_REDEMPTION_RESULT_VALUES)[number];
 
 /**
- * Result of a successful invite redemption resolved by the gateway. Carries
- * the identity fields the daemon needs to mirror the activation locally
- * (`already_member` = the sender was already an active member, so no invite
- * use was consumed). Also the payload of the best-effort daemon IPC
- * `invite_redeemed` info-mirror event, verbatim.
+ * Gateway redemption result. An existing active member receives
+ * `already_member` without consuming an invite use.
  */
 export const InviteRedemptionOutcomeSchema = z.object({
   inviteId: z.string(),
