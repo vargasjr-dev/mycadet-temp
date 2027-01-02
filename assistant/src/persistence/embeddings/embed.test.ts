@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { installFastTimers } from "../../__tests__/fast-timers.js";
+import { useFastTimers } from "../../__tests__/fast-timers.js";
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import { mockHttp } from "../../__tests__/requests-mock.js";
@@ -16,15 +16,11 @@ beforeEach(() => {
 // Capture delays passed to abortableSleep so tests can assert retry behavior
 // without depending on real clock. Exclude the 45s credential deadlines.
 const sleepCalls: number[] = [];
-let restoreTimers: () => void;
-beforeEach(() => {
-  restoreTimers = installFastTimers((ms) => {
-    if (ms !== 45_000) {
-      sleepCalls.push(ms);
-    }
-  });
+useFastTimers((ms) => {
+  if (ms !== 45_000) {
+    sleepCalls.push(ms);
+  }
 });
-afterEach(() => restoreTimers());
 
 useMemorySecureKeyMap();
 function serveGemini(failures: number, retryAfter?: string) {

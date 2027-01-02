@@ -1,17 +1,21 @@
+import { afterEach, beforeEach } from "bun:test";
+
+/** Accelerate only the tests in this scope. Leave module and suite setup on real timers. */
+export function useFastTimers(onSchedule?: (delay: number) => void): void {
+  let restore: (() => void) | undefined;
+  beforeEach(() => {
+    restore = installFastTimers(onSchedule);
+  });
+  afterEach(() => {
+    restore?.();
+    restore = undefined;
+  });
+}
+
 /**
- * Accelerated clocks for tests: replaces the global timer functions so
- * `setTimeout`/`setInterval` callbacks fire as soon as the current await
- * yields, instead of waiting out real milliseconds.
- *
- * Call order is preserved (a timer scheduled before another fires first), so
- * "hold the turn open past the debounce, then read mid-hold" test patterns
- * keep their exact observable sequence — just without the wall-clock burn.
- *
- * Scope: each test file runs in its own bun process (the runner guarantees
- * this), so installing this is process-local and cannot leak into other
- * files. Bun has no built-in fake-clock mode (`--fake-clock` is a no-op on
- * 1.3.11), so this is the general mechanism for tests that would otherwise
- * wait out production pacing.
+ * Run timer callbacks once, in scheduling order, on the next microtask.
+ * Use this directly only for a portion of a test and restore in finally.
+ * Use Bun's fake timers when cancellation or elapsed time matters.
  */
 export function installFastTimers(
   onSchedule?: (delay: number) => void,

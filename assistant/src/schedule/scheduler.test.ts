@@ -32,7 +32,7 @@ import {
 
 import { z } from "zod";
 
-import { installFastTimers } from "../__tests__/fast-timers.js";
+import { useFastTimers } from "../__tests__/fast-timers.js";
 import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -1928,13 +1928,7 @@ describe("scheduler workflow-mode spending limit", () => {
  */
 
 describe("schedule result notification wiring", () => {
-  let restoreFastTimers: (() => void) | undefined;
-  beforeAll(() => {
-    restoreFastTimers = installFastTimers();
-  });
-  afterAll(() => {
-    restoreFastTimers?.();
-  });
+  useFastTimers();
 
   beforeEach(() => {
     clearConversations();

@@ -19,18 +19,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { installFastTimers } from "../../../../__tests__/fast-timers.js";
+import { useFastTimers } from "../../../../__tests__/fast-timers.js";
 import {
   queuedJobs,
   useMemoryJobQueue,
@@ -84,13 +77,7 @@ function enqueuedJobs() {
 // buffer reads exactly as with real timers.
 const capturedStringSchema = z.string();
 
-let restoreTimers: () => void;
-beforeAll(() => {
-  restoreTimers = installFastTimers();
-});
-afterAll(() => {
-  restoreTimers();
-});
+useFastTimers();
 
 // ── runBackgroundJob mock ───────────────────────────────────────────
 //

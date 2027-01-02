@@ -1,16 +1,7 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
-import { installFastTimers } from "../__tests__/fast-timers.js";
-const delays: number[] = [];
-function useFastRetries() {
-  let restore: () => void;
-  beforeEach(() => {
-    delays.length = 0;
-    restore = installFastTimers((ms) => delays.push(ms));
-  });
-  afterEach(() => restore());
-}
+import { useFastTimers } from "../__tests__/fast-timers.js";
 import { malformedToolCallError } from "../providers/malformed-tool-call.js";
 import { RetryProvider } from "../providers/retry.js";
 import { createStreamTimeout } from "../providers/stream-timeout.js";
@@ -24,6 +15,14 @@ import {
 } from "../providers/types.js";
 import { ProviderError } from "./errors.js";
 import { DEFAULT_MAX_RETRIES } from "./retry.js";
+
+const delays: number[] = [];
+function useFastRetries() {
+  beforeEach(() => {
+    delays.length = 0;
+  });
+  useFastTimers((ms) => delays.push(ms));
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
