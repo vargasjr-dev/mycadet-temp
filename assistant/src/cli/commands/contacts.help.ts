@@ -32,8 +32,6 @@ Both at once is one form: 'create --name <name> --channel <type>' confirms the
 record and the channel together. To extend a contact that already exists, run
 'channels add <contactId>'.
 
-Create invitations through Gateway with POST /v1/contacts/invites (settings.write).
-
 Examples:
   $ assistant contacts list
   $ assistant contacts get abc-123
@@ -525,18 +523,8 @@ Examples:
     },
     {
       name: "invites",
-      description: "Manage contact invites",
-      helpText: `
-Invites are tokens that grant channel access when redeemed. Each invite is
-tied to a source channel (telegram, phone, email, whatsapp) and can
-optionally have usage limits, expiration, and notes. When redeemed, the
-invite creates a channel membership linking a contact to an external
-identifier on the source channel.
-
-Examples:
-  $ assistant contacts invites list
-  $ assistant contacts invites revoke abc-123
-  $ assistant contacts invites redeem --token xyz-789 --source-channel telegram --external-user-id 12345`,
+      description: "Inspect contact invites",
+      helpText: `Use 'contacts invites list' to check invite status, usage and expiration.`,
       subcommands: [
         {
           name: "list",
@@ -561,64 +549,6 @@ Examples:
   $ assistant contacts invites list --source-channel telegram
   $ assistant contacts invites list --status active
   $ assistant contacts invites list --source-channel phone --json`,
-        },
-        {
-          name: "revoke",
-          args: "<inviteId>",
-          description: "Revoke an active invite",
-          helpText: `
-Arguments:
-  inviteId   UUID of the invite to revoke. Run 'assistant contacts invites list' to find IDs.
-
-Revokes an active invite so it can no longer be redeemed. Already-redeemed
-channel memberships are not affected. Returns the updated invite record.
-
-Examples:
-  $ assistant contacts invites revoke 7a3b1c2d-4e5f-6789-abcd-ef0123456789
-  $ assistant contacts invites revoke abc-123 --json`,
-        },
-        {
-          name: "redeem",
-          description: "Redeem an invite via token or voice code",
-          options: [
-            { flags: "--token <token>", description: "Invite token" },
-            {
-              flags: "--source-channel <channel>",
-              description: "Channel for redemption",
-            },
-            {
-              flags: "--external-user-id <id>",
-              description: "External user ID",
-            },
-            {
-              flags: "--external-chat-id <id>",
-              description: "External chat ID",
-            },
-            { flags: "--code <code>", description: "6-digit voice code" },
-            {
-              flags: "--caller-external-user-id <phone>",
-              description: "E.164 phone number for voice code redemption",
-            },
-            {
-              flags: "--assistant-id <id>",
-              description: "Assistant ID for voice code redemption",
-            },
-          ],
-          helpText: `
-Two redemption modes:
-
-1. Token-based redemption: Provide --token, --source-channel, and at
-   least one of --external-user-id or --external-chat-id. Creates a
-   channel membership linking the contact to the external identifier.
-
-2. Voice-code-based redemption: Provide --code (6-digit code) and
-   --caller-external-user-id (E.164 phone number). Optionally include
-   --assistant-id to scope the redemption to a specific assistant.
-
-Examples:
-  $ assistant contacts invites redeem --token xyz-789 --source-channel telegram --external-user-id 12345
-  $ assistant contacts invites redeem --code 123456 --caller-external-user-id "+15551234567"
-  $ assistant contacts invites redeem --code 654321 --caller-external-user-id "+15559876543" --assistant-id asst-abc --json`,
         },
       ],
     },

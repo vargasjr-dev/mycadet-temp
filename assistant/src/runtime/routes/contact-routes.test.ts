@@ -112,7 +112,6 @@ const {
   handleMergeContactsRoute,
   handleUpdateContactChannelRoute,
   handleListInvites,
-  handleRevokeInvite,
   handleTriggerInviteCall,
   handleListContacts,
   handleGetContact,
@@ -1176,18 +1175,20 @@ describe("invite relay routes", () => {
     setPersona("- Preferred name/reference: Guardian Name\n");
   });
 
-  test("does not register invite creation for Assistant HTTP or IPC", () => {
-    expect(ROUTES).not.toContainEqual(
-      expect.objectContaining({
-        method: "POST",
-        endpoint: "contacts/invites",
-      }),
-    );
-    expect(ROUTES.map((route) => route.operationId)).not.toContain(
-      "invites_create",
-    );
+  test("only registers invite listing and the Gateway call trigger", () => {
+    expect(
+      ROUTES.filter((route) =>
+        route.endpoint.startsWith("contacts/invites"),
+      ).map(({ method, endpoint, operationId }) => [
+        method,
+        endpoint,
+        operationId,
+      ]),
+    ).toEqual([
+      ["GET", "contacts/invites", "invites_list"],
+      ["POST", "contacts/invites/:id/call", "invites_trigger_call"],
+    ]);
   });
-
   describe("handleListInvites", () => {
     test("relays invites_list with filters from queryParams", async () => {
       ipcResult = {
@@ -1217,26 +1218,6 @@ describe("invite relay routes", () => {
       expect(contactRequests()).toEqual([
         { method: "invites_list", params: {} },
       ]);
-    });
-  });
-
-  describe("handleRevokeInvite", () => {
-    test("relays invites_revoke with id from pathParams", async () => {
-      ipcResult = {
-        invite: { id: "i3", sourceChannel: "telegram", status: "revoked" },
-      };
-      const result = await handleRevokeInvite({ pathParams: { id: "i3" } });
-
-      expect(contactRequests()).toEqual([
-        {
-          method: "invites_revoke",
-          params: { id: "i3" },
-        },
-      ]);
-      expect(result).toEqual({
-        ok: true,
-        invite: { id: "i3", sourceChannel: "telegram", status: "revoked" },
-      });
     });
   });
 
@@ -1319,13 +1300,13 @@ describe("invite relay routes", () => {
     });
 
     test("relayed IpcCallError surfaces with its statusCode/errorCode", async () => {
-      ipcError = new IpcCallError("Invite not found", {
-        statusCode: 404,
-        errorCode: "NOT_FOUND",
+      ipcError = new IpcCallError("Gateway unavailable", {
+        statusCode: 503,
+        errorCode: "SERVICE_UNAVAILABLE",
       });
 
       try {
-        await handleRevokeInvite({ pathParams: { id: "missing" } });
+        await handleListInvites({});
         throw new Error("expected handler to throw");
       } catch (err) {
         const e = z
@@ -1335,22 +1316,10 @@ describe("invite relay routes", () => {
             message: z.string(),
           })
           .parse(err);
-        expect(e.message).toBe("Invite not found");
-        expect(e.statusCode).toBe(404);
-        expect(e.code).toBe("NOT_FOUND");
+        expect(e.message).toBe("Gateway unavailable");
+        expect(e.statusCode).toBe(503);
+        expect(e.code).toBe("SERVICE_UNAVAILABLE");
       }
-    });
-  });
-
-  describe("invites_redeem carve-out", () => {
-    test("redeem route is registered but NOT relayed to the gateway", () => {
-      const redeemRoute = ROUTES.find(
-        (r) => r.operationId === "invites_redeem",
-      );
-      expect(redeemRoute).toBeDefined();
-      // The redeem handler is daemon-local; it must not appear in the relayed
-      // operation set above. No gateway IPC call is made by registering it.
-      expect(contactRequests()).toEqual([]);
     });
   });
 });

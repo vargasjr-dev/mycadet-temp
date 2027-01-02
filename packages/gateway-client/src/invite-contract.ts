@@ -96,23 +96,12 @@ export function isInviteCodeRedemptionEnabled(channelType: string): boolean {
 // IPC methods
 // ---------------------------------------------------------------------------
 
-/**
- * Gateway IPC method names for the invite lifecycle. Keys match the daemon
- * client's wrapper names; values are the wire method strings. The daemon's
- * relay routes deliberately reuse the same strings as their HTTP/CLI
- * operationIds (unlike sessions, where the daemon surface owns distinct
- * `channel_verification_sessions_*` names).
- */
+/** Gateway IPC supports listing and live-call voice verification. */
 export const INVITES_IPC_METHODS = {
   list: "invites_list",
-  revoke: "invites_revoke",
-  redeem: "invites_redeem",
   getActiveVoiceInvite: "get_active_voice_invite",
   redeemVoiceInvite: "redeem_voice_invite",
 } as const;
-
-export type InvitesIpcMethod =
-  (typeof INVITES_IPC_METHODS)[keyof typeof INVITES_IPC_METHODS];
 
 // ---------------------------------------------------------------------------
 // Redemption outcome
@@ -152,7 +141,7 @@ export type InviteRedemptionOutcome = z.infer<
 // IPC schemas
 // ---------------------------------------------------------------------------
 //
-// The schemas below define the gateway-native invite redemption IPC surface.
+// The schemas below cover Gateway HTTP and live-call IPC redemption.
 // Schema-to-method mapping:
 //
 // - `RedeemInviteByCodeRequest` (plain type) /
@@ -162,16 +151,11 @@ export type InviteRedemptionOutcome = z.infer<
 // - `GetActiveVoiceInviteRequestSchema` — gateway IPC
 //   `get_active_voice_invite`.
 //
-// Wire dispatch for `invites_redeem` (gateway IPC + HTTP redeem): the presence
-// of `code` selects voice redemption (validated by
-// `RedeemVoiceInviteRequestSchema`); otherwise the body is a link-token
-// redemption (validated by `RedeemInviteByTokenRequestSchema`).
+// The HTTP redemption endpoint also accepts the voice request when code is present.
 
 /**
  * Gateway redemption-engine request for code redemption (6-digit code).
- * Not an `invites_redeem` wire shape: bare-code redemption only happens via
- * the gateway inbound intercept, which supplies the sender identity itself —
- * a plain type, never schema-parsed off a wire.
+ * Inbound messages supply the sender identity for bare-code redemption.
  */
 export interface RedeemInviteByCodeRequest {
   code: string;
@@ -183,9 +167,7 @@ export interface RedeemInviteByCodeRequest {
 }
 
 /**
- * Gateway redemption-engine request for token redemption. `token` is the raw
- * link token as sent on the `invites_redeem` wire by the CLI and the daemon
- * relay.
+ * Gateway HTTP redemption accepts the raw link token.
  */
 export const RedeemInviteByTokenRequestSchema = z.object({
   token: z.string().min(1),
@@ -202,8 +184,6 @@ export type RedeemInviteByTokenRequest = z.infer<
 
 /**
  * Request for gateway IPC `redeem_voice_invite` (voice-channel spoken code).
- * Also the `invites_redeem` voice wire shape, selected by the presence of
- * `code`.
  */
 export const RedeemVoiceInviteRequestSchema = z.object({
   callerExternalUserId: z.string().min(1),
@@ -261,41 +241,6 @@ export const ListInvitesIpcResponseSchema = z.object({
 
 export type ListInvitesIpcResponse = z.infer<
   typeof ListInvitesIpcResponseSchema
->;
-
-/** Response for gateway IPC `invites_revoke` (idempotent; sanitized row). */
-export const RevokeInviteIpcResponseSchema = z.object({
-  invite: InviteWireSchema,
-});
-
-export type RevokeInviteIpcResponse = z.infer<
-  typeof RevokeInviteIpcResponseSchema
->;
-
-/**
- * Success response for the `invites_redeem` voice branch. Failures throw a
- * 400 typed error with the engine reason, so only success travels here.
- */
-export const RedeemInviteVoiceIpcResponseSchema = z.object({
-  ok: z.literal(true),
-  type: InviteRedemptionResultSchema,
-  memberId: z.string(),
-  inviteId: z.string().optional(),
-});
-
-export type RedeemInviteVoiceIpcResponse = z.infer<
-  typeof RedeemInviteVoiceIpcResponseSchema
->;
-
-/** Success response for the `invites_redeem` token branch. */
-export const RedeemInviteTokenIpcResponseSchema = z.object({
-  ok: z.literal(true),
-  invite: InviteWireSchema,
-  type: InviteRedemptionResultSchema,
-});
-
-export type RedeemInviteTokenIpcResponse = z.infer<
-  typeof RedeemInviteTokenIpcResponseSchema
 >;
 
 /** Response for gateway IPC `get_active_voice_invite`. */

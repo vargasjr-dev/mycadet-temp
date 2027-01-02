@@ -10,8 +10,6 @@
 
 import {
   INVITES_IPC_METHODS,
-  RedeemInviteByTokenRequestSchema,
-  RedeemVoiceInviteRequestSchema,
   RiskThresholdSchema,
 } from "@mycadet/gateway-client";
 import type { ContactRead } from "@mycadet/gateway-client/gateway-ipc-contracts";
@@ -23,12 +21,7 @@ import {
 } from "@mycadet/gateway-client/gateway-ipc-contracts";
 import { z } from "zod";
 
-import {
-  listInvites,
-  redeemInviteByToken,
-  redeemInviteByVoiceCode,
-  revokeInvite,
-} from "../../channels/gateway-invites.js";
+import { listInvites } from "../../channels/gateway-invites.js";
 import { listContacts, searchContacts } from "../../contacts/contact-store.js";
 import { getGuardianContactIds } from "../../contacts/guardian-contact-reader.js";
 import type {
@@ -433,8 +426,6 @@ export async function handleGetContact(contactId: string) {
 // Invite handlers (transport-agnostic)
 // ---------------------------------------------------------------------------
 
-// Invite creation is available only through authenticated Gateway HTTP.
-
 export async function handleListInvites({
   queryParams = {},
 }: RouteHandlerArgs) {
@@ -449,94 +440,7 @@ export async function handleListInvites({
   }
 }
 
-export async function handleRevokeInvite({
-  pathParams = {},
-}: RouteHandlerArgs) {
-  try {
-    const invite = await revokeInvite(pathParams.id);
-    return { ok: true, invite };
-  } catch (err) {
-    rethrowGatewayIpcFailure(err);
-  }
-}
-
-/**
- * Redeem a voice invite code.
- *
- * Backs the HTTP `invites_redeem` route (voice path). Parses the body with
- * the shared `RedeemVoiceInviteRequestSchema` wire contract (plus the
- * daemon-specific `assistantId` passthrough) and relays to the gateway's
- * `invites_redeem` IPC — the gateway redemption engine owns validation, the
- * atomic claim, and the ACL write. Fail-closed: a gateway relay failure
- * surfaces as an error; there is no local redemption fallback.
- */
-async function handleRedeemVoiceInvite({ body = {} }: RouteHandlerArgs) {
-  const parsed = RedeemVoiceInviteRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    throw new BadRequestError("callerExternalUserId and code are required");
-  }
-
-  try {
-    return await redeemInviteByVoiceCode({
-      ...parsed.data,
-      ...(typeof body.assistantId === "string"
-        ? { assistantId: body.assistantId }
-        : {}),
-    });
-  } catch (err) {
-    rethrowGatewayIpcFailure(err);
-  }
-}
-
-/** Map a token-branch schema failure to the stable redeem error messages. */
-function redeemTokenIssueMessage(error: z.ZodError): string {
-  for (const field of ["token", "sourceChannel"] as const) {
-    if (error.issues.some((issue) => issue.path[0] === field)) {
-      return `${field} is required`;
-    }
-  }
-  return error.issues[0]?.message ?? "Invalid redemption request";
-}
-
-/**
- * Redeem a token invite.
- *
- * Backs the HTTP `invites_redeem` route (token path). Parses the body with
- * the shared `RedeemInviteByTokenRequestSchema` wire contract and relays the
- * parsed request verbatim — including the sender identity fields
- * (`displayName` / `username`) the gateway engine stamps onto the new member —
- * to the gateway's `invites_redeem` IPC. The gateway redemption engine owns
- * validation, the atomic claim, and the ACL write. Fail-closed: a gateway
- * relay failure surfaces as an error; there is no local redemption fallback.
- */
-async function handleRedeemTokenInvite({ body = {} }: RouteHandlerArgs) {
-  const parsed = RedeemInviteByTokenRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    throw new BadRequestError(redeemTokenIssueMessage(parsed.error));
-  }
-
-  try {
-    // The `type` is surfaced so callers can tell a real redeem apart from an
-    // `already_member` no-op (which consumes no invite use).
-    return await redeemInviteByToken(parsed.data);
-  } catch (err) {
-    rethrowGatewayIpcFailure(err);
-  }
-}
-
-export async function handleRedeemInvite(args: RouteHandlerArgs) {
-  const body = args.body ?? {};
-  if (body.code != null) {
-    return handleRedeemVoiceInvite(args);
-  }
-  return handleRedeemTokenInvite(args);
-}
-
-// Stays daemon-local by design (like invites_redeem): the gateway validates
-// its canonical invite row, then delegates the actual provider call to THIS
-// handler via ipcCallAssistant("invites_trigger_call") with the resolved call
-// fields in the body. Relaying back would loop gateway→assistant→gateway.
-// The provider call is a daemon capability.
+// Gateway validates the invite and delegates the outbound provider call.
 export async function handleTriggerInviteCall({ body = {} }: RouteHandlerArgs) {
   const result = await triggerInviteCall({
     phoneNumber: stringParam(body.phoneNumber),
@@ -613,8 +517,6 @@ export const ROUTES: RouteDefinition[] = [
   },
 
   // ── contacts/invites (must precede contacts/:id) ────────────────────
-  // The relayed invite routes' operationIds deliberately reuse the gateway
-  // wire method names (single shared map; CLI dispatch uses the same names).
   {
     operationId: INVITES_IPC_METHODS.list,
     endpoint: "contacts/invites",
@@ -642,86 +544,6 @@ export const ROUTES: RouteDefinition[] = [
       ok: z.boolean(),
       invites: z.array(z.unknown()).describe("Invite objects"),
     }),
-  },
-  {
-    // Relays to the gateway `invites_redeem` IPC: the gateway redemption
-    // engine is the single lifecycle authority (validation, atomic claim,
-    // ACL upsert). Fail-closed when the gateway is unreachable.
-    operationId: INVITES_IPC_METHODS.redeem,
-    endpoint: "contacts/invites/redeem",
-    method: "POST",
-    policy: {
-      requiredScopes: ["settings.write"],
-      allowedPrincipalTypes: ACTOR_PRINCIPALS,
-    },
-    handler: handleRedeemInvite,
-    summary: "Redeem an invite",
-    description: "Redeem an invite by token or voice code.",
-    tags: ["contacts"],
-    requestBody: z.object({
-      token: z
-        .string()
-        .optional()
-        .describe("Invite token (token-based redemption)"),
-      code: z
-        .string()
-        .optional()
-        .describe("Voice code (voice-code redemption)"),
-      callerExternalUserId: z
-        .string()
-        .optional()
-        .describe("Caller E.164 phone (voice-code)"),
-      externalUserId: z
-        .string()
-        .optional()
-        .describe("External user ID (token-based)"),
-      externalChatId: z
-        .string()
-        .optional()
-        .describe("External chat ID (token-based)"),
-      sourceChannel: z
-        .string()
-        .optional()
-        .describe("Source channel (token-based)"),
-      displayName: z
-        .string()
-        .optional()
-        .describe("Sender display name (token-based)"),
-      username: z.string().optional().describe("Sender username (token-based)"),
-      assistantId: z.string().optional().describe("Assistant ID (voice-code)"),
-    }),
-    responseBody: z.object({
-      ok: z.boolean(),
-      invite: z
-        .object({})
-        .passthrough()
-        .describe("Redeemed invite (token path)"),
-      type: z.string().describe("Redemption type (voice path)"),
-      memberId: z.string().describe("Member ID (voice path)"),
-    }),
-    additionalResponses: {
-      "400": {
-        description: "Invalid redemption parameters or failed redemption",
-      },
-    },
-  },
-  {
-    operationId: INVITES_IPC_METHODS.revoke,
-    endpoint: "contacts/invites/:id",
-    method: "DELETE",
-    policy: {
-      requiredScopes: ["settings.write"],
-      allowedPrincipalTypes: ACTOR_PRINCIPALS,
-    },
-    handler: handleRevokeInvite,
-    summary: "Revoke an invite",
-    description: "Revoke an invite by ID.",
-    tags: ["contacts"],
-    additionalResponses: {
-      "404": {
-        description: "Invite not found",
-      },
-    },
   },
   {
     operationId: "invites_trigger_call",

@@ -1,33 +1,5 @@
 /**
- * IPC route definitions for gateway-canonical invite lifecycle.
- *
- * The gateway owns the whole invite lifecycle: mint, list, revoke, and
- * redemption (validation, membership gate, atomic claim, ACL upsert) all run
- * against the gateway-canonical `ingress_invites` row inside the gateway
- * process. Only authenticated Gateway HTTP requests can mint invites.
- *
- * ───────────────────────────────────────────────────────────────────────────
- * Invite IPC contract (the daemon relays call these via `ipcCallPersistent`;
- * KEEP STABLE):
- *
- *   invites_list
- *     params : { sourceChannel?: string; status?: string }
- *     returns: { invites: Array<Record<string, unknown>> }   (gateway rows,
- *              sanitized — no code/token hashes)
- *
- *   invites_revoke
- *     params : { id: string }
- *     returns: { invite: Record<string, unknown> }            (sanitized)
- *
- *   invites_redeem
- *     params : voice — { code: string; callerExternalUserId: string;
- *                        assistantId?: string }
- *              token — { token: string; sourceChannel: string;
- *                        externalUserId?: string; externalChatId?: string }
- *     returns: voice — { ok: true; type; memberId; inviteId? }
- *              token — { ok: true; invite; type }             (sanitized)
- *              failures throw a 400 typed error with the engine reason
- *
+ * Assistant IPC supports listing invites and the live-call voice flow.
  *   get_active_voice_invite
  *     params : { callerExternalUserId: string }
  *     returns: { invite: ActiveVoiceInvite | null }           (display metadata
@@ -46,12 +18,6 @@
  * provider call to the assistant via triggerInviteCallNative; relaying it back
  * over IPC would loop gateway→assistant→gateway.)
  *
- * All routes delegate to the SAME native functions the gateway HTTP invite
- * handlers use (gateway/src/http/routes/contacts-control-plane-proxy.ts), which
- * throw InviteNativeError / IpcHandlerError on failure. The IPC server
- * stringifies a thrown error into the wire `error` field and mirrors its
- * statusCode/code so the daemon relay surfaces 4xx user-errors.
- * ───────────────────────────────────────────────────────────────────────────
  */
 
 import {
@@ -62,16 +28,8 @@ import {
 import { z } from "zod";
 
 import { ContactStore } from "../db/contact-store.js";
-import {
-  InviteNativeError,
-  listInvitesNative,
-  redeemInviteNative,
-  revokeInviteNative,
-} from "../http/routes/contacts-control-plane-proxy.js";
-import {
-  listInviteQueryShape,
-  parseRedeemInviteBody,
-} from "../http/routes/invite-validation.js";
+import { listInvitesNative } from "../http/routes/contacts-control-plane-proxy.js";
+import { listInviteQueryShape } from "../http/routes/invite-validation.js";
 import {
   getActiveVoiceInviteForCaller,
   redeemVoiceInvite,
@@ -87,14 +45,6 @@ function getStore(): ContactStore {
   return store;
 }
 
-// Voice-vs-token dispatch and field validation live in the shared
-// parseRedeemInviteBody (single source of validation truth with the HTTP
-// redeem handler); the wire schema only pins the params to an object.
-const RedeemInviteParamsSchema = z.preprocess(
-  (v) => v ?? {},
-  z.record(z.string(), z.unknown()),
-);
-
 // The no-filter list is the common case; the daemon relay calls
 // `ipcCallPersistent("invites_list")` with no params (req.params === undefined).
 // The server validates req.params against this schema BEFORE the handler runs,
@@ -107,25 +57,7 @@ const ListInvitesParamsSchema = z.preprocess(
   z.object(listInviteQueryShape),
 );
 
-const InviteIdParamsSchema = z.object({
-  id: z.string().min(1),
-});
-
 export const inviteRoutes: IpcRoute[] = [
-  {
-    // Explicit redemption relay for the daemon's CLI/HTTP redeem routes:
-    // voice-code and token requests dispatch into the same gateway-native
-    // engine the HTTP redeem handler uses (redeemInviteNative).
-    method: INVITES_IPC_METHODS.redeem,
-    schema: RedeemInviteParamsSchema,
-    handler: async (params?: Record<string, unknown>) => {
-      const parsed = parseRedeemInviteBody(params ?? {});
-      if (!parsed.ok) {
-        throw new InviteNativeError(parsed.message, 400, "BAD_REQUEST");
-      }
-      return await redeemInviteNative(parsed.value);
-    },
-  },
   {
     // Single gateway-DB read, sanitized (no code/token hashes). Shares the
     // HTTP list native implementation.
@@ -134,16 +66,6 @@ export const inviteRoutes: IpcRoute[] = [
     handler: async (params?: Record<string, unknown>) => {
       const query = ListInvitesParamsSchema.parse(params ?? {});
       return await listInvitesNative(query);
-    },
-  },
-  {
-    // Single gateway-DB UPDATE, idempotent for already-terminal invites.
-    // Returns the sanitized invite.
-    method: INVITES_IPC_METHODS.revoke,
-    schema: InviteIdParamsSchema,
-    handler: async (params?: Record<string, unknown>) => {
-      const { id } = InviteIdParamsSchema.parse(params);
-      return await revokeInviteNative(id);
     },
   },
   {

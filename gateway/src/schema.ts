@@ -2118,10 +2118,8 @@ export function buildSchema(): Record<string, unknown> {
             "401": {
               description: "Unauthorized — missing or invalid bearer token",
             },
-            "404": { description: "Invite not found" },
+            "500": { description: "Invite redemption failed" },
             "503": { description: "Bearer token not configured" },
-            "502": { description: "Failed to reach assistant runtime" },
-            "504": { description: "Assistant runtime request timed out" },
           },
         },
       },
@@ -2168,7 +2166,7 @@ export function buildSchema(): Record<string, unknown> {
         delete: {
           summary: "Revoke contacts invite",
           description:
-            "Authenticated gateway endpoint that revokes a contacts invite via the assistant runtime.",
+            "Authenticated gateway endpoint that revokes a contact invite.",
           operationId: "contactsInvitesDelete",
           security: [{ BearerAuth: [] }],
           parameters: [
@@ -2184,10 +2182,9 @@ export function buildSchema(): Record<string, unknown> {
             "401": {
               description: "Unauthorized — missing or invalid bearer token",
             },
-            "404": { description: "Invite not found or already revoked" },
+            "404": { description: "Invite not found" },
+            "500": { description: "Invite revocation failed" },
             "503": { description: "Bearer token not configured" },
-            "502": { description: "Failed to reach assistant runtime" },
-            "504": { description: "Assistant runtime request timed out" },
           },
         },
       },

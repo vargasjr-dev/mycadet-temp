@@ -1,7 +1,7 @@
 /**
  * Pure, side-effect-free validation helpers for invite request bodies.
  *
- * Creation is HTTP-only. HTTP and IPC share redemption validation.
+ * Gateway HTTP handles explicit invite creation and redemption.
  *
  * No DB, no IPC, no logging — just parse/validate. Keep it that way so any
  * caller (handler or test) can use these directly.
@@ -102,8 +102,7 @@ export function parseRedeemInviteBody(
 ): ParseResult<RedeemInviteInput> {
   const raw = (body ?? {}) as Record<string, unknown>;
 
-  // Voice-code path: presence of `code` selects voice redemption (matching the
-  // daemon, which branches on `body.code != null`).
+  // Voice-code path: presence of `code` selects voice redemption.
   if (raw.code != null) {
     const parsed = RedeemVoiceInviteRequestSchema.safeParse(raw);
     if (!parsed.success) {
