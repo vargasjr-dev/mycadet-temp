@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { useSuiteEnv } from "../__tests__/helpers/test-env.js";
 import { isObjectRecord } from "../util/object.js";
 
@@ -24,7 +25,7 @@ import { isObjectRecord } from "../util/object.js";
 const broadcastMessageMock = mock(
   (_msg: unknown, _conversationId?: string) => {},
 );
-setBroadcastOverrideForTesting(broadcastMessageMock);
+captureBroadcasts(broadcastMessageMock);
 
 import { HookEventSchema } from "../api/events/hook-event.js";
 import { HookFunction } from "../plugin-api/types.js";
@@ -34,7 +35,6 @@ import {
   resetPluginRegistryForTests,
 } from "../plugins/registry.js";
 import type { Plugin } from "../plugins/types.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { UserPromptSubmitContext } from "./types.js";
 
 // Point the workspace at an empty temp dir so the user-land hook loader finds

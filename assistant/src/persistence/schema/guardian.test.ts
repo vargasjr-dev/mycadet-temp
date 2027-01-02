@@ -20,8 +20,9 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 // ── Assistant event hub mock ───────────────────────────────────────
 
-setHubPublishOverrideForTesting(async () => {});
+captureHubPublishes(async () => {});
 
+import { captureHubPublishes } from "../../__tests__/helpers/capture-broadcasts.js";
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 const registry = useConversationRegistry();
 import { and, eq } from "drizzle-orm";
@@ -39,7 +40,6 @@ import { scopedApprovalGrants } from "./guardian.js";
 
 const { createScopedApprovalGrant } = _internal;
 import type { TrustContext } from "../../daemon/trust-context-types.js";
-import { setHubPublishOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import { computeToolApprovalDigest } from "../../security/tool-approval-digest.js";
 
 await initializeDb();

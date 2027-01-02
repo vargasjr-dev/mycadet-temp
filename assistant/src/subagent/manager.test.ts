@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import {
-  afterAll,
   afterEach,
   beforeAll,
   beforeEach,
@@ -13,6 +12,7 @@ import {
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { mockAuthContext } from "../__tests__/helpers/mock-actor-context.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { seedConnection } from "../__tests__/helpers/provider-connections.js";
@@ -41,7 +41,6 @@ import {
 } from "../persistence/subagent-store.js";
 import { CallSiteRoutingProvider } from "../providers/call-site-routing.js";
 import type { Message } from "../providers/types.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { executeSubagentSpawn } from "../tools/subagent/spawn.js";
 import type { ToolContext } from "../tools/types.js";
 import {
@@ -71,9 +70,8 @@ const capturedNotifications: {
   cronRunId?: string | null;
 }[] = [];
 
-setBroadcastOverrideForTesting(() => {});
+captureBroadcasts(() => {});
 afterEach(clearConversations);
-afterAll(() => setBroadcastOverrideForTesting());
 
 function registerNotificationParent(): void {
   capturedNotifications.length = 0;

@@ -1,14 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 
 const published: Array<{ type: string; conversationId: string | undefined }> =
   [];
-setBroadcastOverrideForTesting(
-  (msg: { type: string }, conversationId?: string) => {
-    published.push({ type: msg.type, conversationId });
-  },
-);
+captureBroadcasts((msg: { type: string }, conversationId?: string) => {
+  published.push({ type: msg.type, conversationId });
+});
 
 const { conversationEventSink } = await import("./conversation-event-sink.js");
 

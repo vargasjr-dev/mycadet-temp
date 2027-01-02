@@ -17,12 +17,12 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { useCesRecordServer } from "../../__tests__/helpers/ces-record-server.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { useWakeTurns } from "../../__tests__/helpers/wake-turns.js";
-import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import { cesRecordBackend } from "../../security/ces-rpc-record-backend.js";
 import { getWorkspacePluginsDir } from "../../util/layout.js";
 import { isObjectRecord } from "../../util/object.js";
@@ -101,7 +101,7 @@ setConfig("timeouts", { shellDefaultTimeoutSec: 30, shellMaxTimeoutSec: 60 });
 type CapturedEvent = { type: string } & Record<string, unknown>;
 const events: CapturedEvent[] = [];
 
-setBroadcastOverrideForTesting((msg: unknown) => {
+captureBroadcasts((msg: unknown) => {
   assert(
     msg &&
       typeof msg === "object" &&

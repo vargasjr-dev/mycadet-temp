@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
@@ -63,7 +64,7 @@ beforeEach(() => {
     seedParent(id);
   }
 });
-setBroadcastOverrideForTesting(() => {});
+captureBroadcasts(() => {});
 
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import { isToolActiveForContext } from "../../daemon/conversation-tool-setup.js";
@@ -71,7 +72,6 @@ import { beginTurnFinalization } from "../../daemon/turn-finalization.js";
 import { setLiveVoiceSessionManagerForTesting } from "../../live-voice/live-voice-manager.js";
 import { LiveVoiceSessionManager } from "../../live-voice/live-voice-session-manager.js";
 import type { SubagentRecord } from "../../persistence/subagent-store.js";
-import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import {
   injectMessageIntoParent,
   notifyParentFromChild,

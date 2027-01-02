@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import {
-  afterAll,
   afterEach,
   beforeAll,
   beforeEach,
@@ -13,6 +12,7 @@ import { REDACTED_SENTINEL_OPEN } from "@mycadet/service-contracts/redacted-cred
 import pino from "pino";
 import { z } from "zod";
 
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import {
@@ -47,7 +47,6 @@ import {
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import type { ContentBlock } from "../../providers/types.js";
-import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import {
   clear as clearPendingInteractions,
   getAll as getPendingInteractions,
@@ -905,7 +904,6 @@ describe("buildPersistedAssistantContent — persisted-text redaction", () => {
  */
 
 describe("requestSecretStandalone channel gate", () => {
-  afterAll(() => setBroadcastOverrideForTesting());
   let broadcastMessages: AssistantEvent[] = [];
   const registry = useConversationRegistry();
   const gateway = useGatewayRequests();
@@ -915,12 +913,12 @@ describe("requestSecretStandalone channel gate", () => {
     // A short permission timeout keeps a leaked prompt from lingering; the default
     // `secretDetection.allowOneTimeSend` (false) drives the broadcast field.
     setConfig("timeouts", { secretPromptTimeoutSec: 0.01 });
+  });
 
-    setBroadcastOverrideForTesting((msg: AssistantEvent) => {
-      if (msg.type === "secret_request") {
-        broadcastMessages.push(msg);
-      }
-    });
+  captureBroadcasts((msg: AssistantEvent) => {
+    if (msg.type === "secret_request") {
+      broadcastMessages.push(msg);
+    }
   });
   beforeEach(() => {
     broadcastMessages = [];

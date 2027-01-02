@@ -1,19 +1,22 @@
 import { afterEach, beforeEach } from "bun:test";
 
 import {
-  type BroadcastOverride,
   setBroadcastOverrideForTesting,
+  setHubClientsForTesting,
+  setHubPublishOverrideForTesting,
 } from "../../runtime/assistant-event-hub.js";
 
-/** Observe the events that would reach clients without opening SSE connections. */
-export function captureBroadcasts(observe: BroadcastOverride) {
-  beforeEach(() => {
-    setBroadcastOverrideForTesting(observe);
-  });
-  afterEach(() => {
-    setBroadcastOverrideForTesting();
-  });
+/** The hub is process-wide. Only intercept calls while the owning test runs. */
+function perTest<T>(setOverride: (override?: T) => void) {
+  return (override: T) => {
+    beforeEach(() => setOverride(override));
+    afterEach(() => setOverride());
+  };
 }
+
+export const captureBroadcasts = perTest(setBroadcastOverrideForTesting);
+export const captureHubPublishes = perTest(setHubPublishOverrideForTesting);
+export const useHubClients = perTest(setHubClientsForTesting);
 
 export function captureSyncEvents(
   observe: (tags: string[], originClientId?: string) => void,

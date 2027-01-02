@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../__tests__/helpers/capture-broadcasts.js";
 import { getDb, getSqlite, resetDb } from "../persistence/db-connection.js";
 import { migrateNotificationInbox } from "../persistence/migrations/392-notification-inbox.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../runtime/assistant-event-hub.js";
 
 // ─── assistantEventHub mock ────────────────────────────────────────────
 // We spy on `publish` so the SSE-publish test can assert the writer
@@ -22,10 +22,10 @@ import {
 // us to thread the full `AssistantEvent` type through the tests.
 const publishSpy = mock<(event: unknown) => Promise<void>>(async () => {});
 
-setBroadcastOverrideForTesting((message: unknown, conversationId?: string) => {
+captureBroadcasts((message: unknown, conversationId?: string) => {
   void publishSpy({ message, conversationId });
 });
-setHubPublishOverrideForTesting(publishSpy);
+captureHubPublishes(publishSpy);
 
 // Dynamic import so the module resolves after the mock above is in
 // place. Bun's `mock.module` needs to run before the real import is

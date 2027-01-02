@@ -16,11 +16,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../assistant-event-hub.js";
+  captureBroadcasts,
+  useHubClients,
+} from "../../__tests__/helpers/capture-broadcasts.js";
+import { useWorkspaceDatabase } from "../../__tests__/helpers/workspace-database.js";
 
 useWorkspaceDatabase();
 
@@ -35,7 +35,7 @@ const broadcasts: Array<{
   targetClientId?: string;
 }> = [];
 
-setBroadcastOverrideForTesting(
+captureBroadcasts(
   (
     msg: Record<string, unknown>,
     _conversationId?: string,
@@ -44,7 +44,7 @@ setBroadcastOverrideForTesting(
     broadcasts.push({ msg, targetClientId: options?.targetClientId });
   },
 );
-setHubClientsForTesting({
+useHubClients({
   getClientById: () => undefined,
   getActorPrincipalIdForClient: (clientId: string) =>
     fakeClient?.clientId === clientId ? fakeClient.actorPrincipalId : undefined,

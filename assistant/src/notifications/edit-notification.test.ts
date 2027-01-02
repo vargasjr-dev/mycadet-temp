@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { ne } from "drizzle-orm";
 
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../__tests__/helpers/capture-broadcasts.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { useMemoryJobQueue } from "../__tests__/helpers/memory-job-queue.js";
@@ -16,16 +20,12 @@ import {
   notificationEvents,
   notificationInbox,
 } from "../persistence/schema/notifications.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../runtime/assistant-event-hub.js";
 import type { NotificationDeliveryRow } from "./deliveries-store.js";
 
 const { openQueue, queuedMessages } = useMemoryJobQueue();
 
-setBroadcastOverrideForTesting(() => {});
-setHubPublishOverrideForTesting(() => {});
+captureBroadcasts(() => {});
+captureHubPublishes(() => {});
 
 import { useMemorySecureKeys } from "../__tests__/helpers/secure-keys.js";
 import { mockHttp } from "../__tests__/requests-mock.js";

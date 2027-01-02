@@ -1,19 +1,12 @@
 import assert from "node:assert/strict";
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { beforeAll, beforeEach, describe, expect, test } from "bun:test";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import type { Conversation } from "../daemon/conversation.js";
 import type { UserMessageAttachment } from "../daemon/message-types/shared.js";
 import { ensureConversationExists } from "../persistence/conversation-crud.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import type { AssistantEvent } from "./index.js";
 import {
   CardSurfaceDataSchema,
@@ -26,14 +19,8 @@ import {
 
 beforeAll(async () => {
   await initializeDb();
-  setBroadcastOverrideForTesting((msg: AssistantEvent) =>
-    broadcastedMessages.push(msg),
-  );
 });
-
-afterAll(() => {
-  setBroadcastOverrideForTesting();
-});
+captureBroadcasts((msg: AssistantEvent) => broadcastedMessages.push(msg));
 
 let broadcastedMessages: AssistantEvent[] = [];
 

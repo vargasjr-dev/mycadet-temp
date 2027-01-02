@@ -18,13 +18,17 @@ import {
   test,
 } from "bun:test";
 
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../../__tests__/helpers/capture-broadcasts.js";
 import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import * as syncEvents from "../sync/resource-sync-events.js";
 
 // Stub the event hub to avoid spinning up real SSE infrastructure.
-setBroadcastOverrideForTesting(() => {});
-setHubPublishOverrideForTesting(() => {});
+captureBroadcasts(() => {});
+captureHubPublishes(() => {});
 
 // The REAL secure-keys module pinned to a live memory backend; seeded
 // connections get their declared credential path seeded (see
@@ -61,10 +65,6 @@ import {
   upsertDeclaredSchedule,
 } from "../../schedule/schedule-store.js";
 import { requestRuntime } from "../__tests__/runtime-request.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../assistant-event-hub.js";
 import { enforcePolicy } from "../auth/route-policy.js";
 import type { AuthContext, Scope } from "../auth/types.js";
 import { buildConversationDetailResponse } from "../services/conversation-serializer.js";

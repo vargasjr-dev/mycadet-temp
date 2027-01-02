@@ -12,8 +12,8 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { setBroadcastOverrideForTesting } from "../assistant-event-hub.js";
 import { resolveGuardianForm } from "../guardian-form-registry.js";
 
 type Broadcast = Record<string, unknown>;
@@ -24,7 +24,7 @@ const broadcastMock = mock((message: Broadcast) => {
   broadcasts.push(message);
 });
 
-setBroadcastOverrideForTesting(broadcastMock);
+captureBroadcasts(broadcastMock);
 
 const {
   CONTACT_PROMPT_ROUTES,

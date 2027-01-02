@@ -15,11 +15,11 @@ import assert from "node:assert/strict";
  */
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
+  captureBroadcasts,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
+import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { HostProxyCapability } from "../types/host-capabilities.js";
 import { isObjectRecord } from "../util/object.js";
 import type { HostProxyPreactivationTarget } from "./host-proxy-preactivation.js";
@@ -43,8 +43,8 @@ let mockClientsByCapability: Map<
   }[]
 > = new Map();
 
-setBroadcastOverrideForTesting(() => {});
-setHubClientsForTesting({
+captureBroadcasts(() => {});
+useHubClients({
   listClientsByCapability: (cap: string) =>
     mockClientsByCapability.get(cap) ?? [],
 });

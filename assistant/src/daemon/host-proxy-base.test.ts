@@ -2,11 +2,11 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
-import { initializeDb } from "../persistence/db-init.js";
 import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
+  captureBroadcasts,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
+import { initializeDb } from "../persistence/db-init.js";
 import {
   clear as clearPendingInteractions,
   get as getPendingInteraction,
@@ -18,12 +18,12 @@ const requestIdSchema = z.string();
 const sentMessages: Record<string, unknown>[] = [];
 let mockHasClient = false;
 
-setBroadcastOverrideForTesting((msg) => {
+captureBroadcasts((msg) => {
   if (msg.type === "host_cu_request" || msg.type === "host_cu_cancel") {
     sentMessages.push(msg);
   }
 });
-setHubClientsForTesting({
+useHubClients({
   getActorPrincipalIdForClient: () => undefined,
   getMostRecentClientByCapability: (cap: string) =>
     cap === "host_cu" && mockHasClient ? { id: "mock-client" } : null,

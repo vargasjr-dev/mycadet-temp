@@ -12,6 +12,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -32,7 +33,7 @@ useChannelDeliveries(async (url: string, payload) => {
 
 // Capture hub broadcasts (interaction_resolved) emitted by pendingInteractions.
 const broadcasts: Array<Record<string, unknown>> = [];
-setBroadcastOverrideForTesting((msg: Record<string, unknown>) => {
+captureBroadcasts((msg: Record<string, unknown>) => {
   broadcasts.push(msg);
 });
 
@@ -40,7 +41,6 @@ const { requests: gatewayRequests } = useGuardianRequests();
 const gateway = useGatewayRequests();
 import { GuardianRequestWire } from "@mycadet/gateway-client";
 
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { runGuardianExpirySweep } from "../runtime/routes/guardian-expiry-sweep.js";
 import { notifyExpiredGuardianRequest } from "./guardian-expiry-notifier.js";
