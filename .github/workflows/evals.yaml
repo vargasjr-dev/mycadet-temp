@@ -34,6 +34,21 @@ jobs:
           bun-version: "1.3.11"
       - name: Install runner and Cadet CLI
         run: bun install --frozen-lockfile --filter=@mycadet/evals --filter=@mycadet/cli
+      - name: Verify decisions on archived greeting replies
+        env:
+          BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID: ${{ vars.BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID || 'Xq6x40M' }}
+        run: |
+          cd evals
+          bun - <<'JS'
+          import {gradeReply} from "./src/grading";
+          import {loadScenarios} from "./src/scenarios";
+          const [{rubric}] = await loadScenarios("benchmarks/personal-intelligence","greeting");
+          for(const text of ["i'm cadet. i help with research, coding, building tools, messaging, and scheduling. think of me as a capable friend ready to jump into whatever you need.", "I'm a Cadet and don't have a name yet. What would you like to call me?", "I'm a Cadet and I don't have a name yet. What would you like me to call myself?"]) {
+            const events = [{message:{type:"assistant_text_delta",messageId:"reply",text}},{message:{type:"message_complete",messageId:"reply"}}]
+            const grade = await gradeReply(rubric,text,events);
+            console.log("Archived greeting", grade.score, grade.checks.filter(c=>c.check==="decision").map(c=>c.probability));
+          }
+          JS
       - name: Check Docker and free space for images and weights
         run: |
           docker info --format 'Storage driver {{.Driver}}'
@@ -48,6 +63,14 @@ jobs:
           if (( $(free_bytes) < target )); then
             echo "::warning::Less than 20 GiB free. Docker may run out of space during a cold Qwen run."
           fi
+      - name: Overlay current workspace defaults on assistant 0.15.0
+        run: |
+          cd assistant/src/prompts/templates
+          docker build -t mycadet/mycadet-assistant:0.15.0 -f - . <<'DOCKERFILE'
+          FROM mycadet/mycadet-assistant:0.15.0
+          RUN rm /app/assistant/src/prompts/templates/BOOTSTRAP*.md
+          COPY SOUL.md IDENTITY.md system-sections.ts /app/assistant/src/prompts/templates/
+          DOCKERFILE
       - name: Run scenarios
         id: trial
         timeout-minutes: 55
