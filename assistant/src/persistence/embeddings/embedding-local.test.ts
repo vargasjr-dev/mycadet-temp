@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { useIsolatedEmbeddingWorkers } from "../../__tests__/helpers/embedding-workers.js";
 import { getEmbedWorkerPidPath } from "../../util/layout.js";
 import {
   classifyWorkerOwnership,
@@ -870,6 +871,8 @@ test("orphan reclaim outlasts the embedding reap it must not truncate", () => {
 });
 
 describe("one backend per model", () => {
+  useIsolatedEmbeddingWorkers();
+
   test("forModel hands out one instance per model", () => {
     const first = LocalEmbeddingBackend.forModel("per-model-a");
 
