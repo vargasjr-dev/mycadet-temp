@@ -10,17 +10,14 @@ import assert from "node:assert/strict";
  *
  * Each test registers a conversation with a HostCuProxy that records observations.
  */
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import sharp from "sharp";
 
+import {
+  captureBroadcasts,
+  useHubClients,
+} from "../../__tests__/helpers/capture-broadcasts.js";
 import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { HostCuProxy } from "../../daemon/host-cu-proxy.js";
 import { initializeDb } from "../../persistence/db-init.js";
@@ -46,25 +43,16 @@ const registry = useConversationRegistry();
 // Controlled actor-principal map: clientId → actorPrincipalId
 const actorPrincipalByClient = new Map<string, string>();
 
-setBroadcastOverrideForTesting(() => {});
-setHubClientsForTesting({
+captureBroadcasts(() => {});
+useHubClients({
   getActorPrincipalIdForClient: (clientId: string) =>
     actorPrincipalByClient.get(clientId),
 });
 
-import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../assistant-event-hub.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
 afterEach(() => clearPendingInteractions());
 
 import { ROUTES } from "./host-cu-routes.js";
-
-afterAll(() => {
-  setBroadcastOverrideForTesting();
-  setHubClientsForTesting();
-});
 
 const handleHostCuResult = ROUTES.find(
   (r: { endpoint: string }) => r.endpoint === "host-cu-result",

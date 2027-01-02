@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import {
   registerPluginHooks,
   unregisterPluginHooks,
 } from "../hooks/registry.js";
 import type { Message } from "../providers/types.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { callWithTimeout, runHook } from "./pipeline.js";
 import { registerPlugin, resetPluginRegistryForTests } from "./registry.js";
 /**
@@ -16,7 +16,7 @@ import { registerPlugin, resetPluginRegistryForTests } from "./registry.js";
  * mutation discarded, and every hook invocation is time-boxed.
  */
 
-setBroadcastOverrideForTesting(() => {});
+captureBroadcasts(() => {});
 
 function userPromptCtx(latestMessages: Message[]) {
   return {

@@ -45,8 +45,8 @@ const log = getLogger("memory-embeddings");
 let localBackendBroken = false;
 
 /**
- * Set once {@link shutdownEmbeddingBackends} starts, and never cleared: the
- * process is exiting.
+ * Once {@link shutdownEmbeddingBackends} starts, the process is exiting.
+ * Production code must never clear this flag.
  *
  * Emptying the backend cache is not enough on its own. A background turn that
  * was already past its last await can call {@link selectEmbeddingBackend}
@@ -312,6 +312,11 @@ export async function shutdownEmbeddingBackends(): Promise<void> {
  */
 export function terminateEmbeddingWorkersNow(): void {
   localEmbeddingBackends?.terminateAllNow();
+}
+
+/** Only the test runner continues serving requests after process shutdown. */
+export function resetEmbeddingShutdownForTesting(): void {
+  embeddingBackendsShutDown = false;
 }
 
 /** Reset the sticky local-backend failure flag without evicting live backends. */

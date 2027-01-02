@@ -231,16 +231,6 @@ export class AssistantEventHub {
    * it can close its SSE stream) and its entry is removed from the hub.
    */
   subscribe(subscriber: SubscriberInput): AssistantEventSubscription {
-    if (_hubSubscribeOverrideForTesting) {
-      const fixture = _hubSubscribeOverrideForTesting(subscriber);
-      return {
-        connectionId: fixture.connectionId ?? crypto.randomUUID(),
-        get active() {
-          return fixture.active ?? true;
-        },
-        dispose: (reason) => fixture.dispose?.(reason),
-      };
-    }
     // Deduplicate: dispose stale subscribers for the same clientId.
     if (subscriber.type === "client") {
       const stale: SubscriberEntry[] = [];
@@ -807,24 +797,6 @@ export function setHubPublishOverrideForTesting(
   ) => void | Promise<void>,
 ): void {
   _hubPublishOverrideForTesting = fn;
-}
-
-type HubSubscribeOverride = (
-  subscriber: SubscriberInput,
-) => Partial<AssistantEventSubscription>;
-
-let _hubSubscribeOverrideForTesting: HubSubscribeOverride | undefined;
-
-/**
- * Test seam: intercept `assistantEventHub.subscribe` calls so tests can
- * capture subscription callbacks or hand back a stub subscription. Fixtures
- * may return a partial subscription; call with no arguments to restore the
- * real subscribe.
- */
-export function setHubSubscribeOverrideForTesting(
-  fn?: HubSubscribeOverride,
-): void {
-  _hubSubscribeOverrideForTesting = fn;
 }
 
 /** Targeting a caller of {@link broadcastMessage} may request. */

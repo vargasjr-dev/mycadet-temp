@@ -3,12 +3,12 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { z } from "zod";
 
 import { minimalValidPng } from "../__tests__/fixtures/image-structure-fixtures.js";
-import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
-  type BroadcastOverride,
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
+  captureBroadcasts,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import type { BroadcastOverride } from "../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 
 useWorkspaceDatabase();
@@ -26,7 +26,7 @@ interface MockClient {
 
 let mockClients: MockClient[] = [];
 
-setBroadcastOverrideForTesting((msg, _conversationId, options) => {
+captureBroadcasts((msg, _conversationId, options) => {
   // Skip `interaction_resolved` envelopes — pending-interactions emits one
   // on every resolve and these tests assert on host-proxy wire messages.
   if (msg.type === "interaction_resolved") {
@@ -35,7 +35,7 @@ setBroadcastOverrideForTesting((msg, _conversationId, options) => {
   sentMessages.push(msg);
   sentMessageOptions.push(options);
 });
-setHubClientsForTesting({
+useHubClients({
   getClientById: (id: string) => mockClients.find((c) => c.clientId === id),
   getActorPrincipalIdForClient: (id: string) =>
     mockClients.find((c) => c.clientId === id)?.actorPrincipalId,

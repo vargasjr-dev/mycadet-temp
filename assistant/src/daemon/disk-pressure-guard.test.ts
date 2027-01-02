@@ -9,8 +9,8 @@ import {
   test,
 } from "bun:test";
 
+import { captureHubPublishes } from "../__tests__/helpers/capture-broadcasts.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import { setHubPublishOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { ToolDefinition } from "../tools/tool-types.js";
 import type { DiskUsageInfo } from "../util/disk-usage.js";
 import type { Conversation } from "./conversation.js";
@@ -30,9 +30,8 @@ const usageSpy = spyOn(usage, "getDiskUsageInfo").mockImplementation(
 );
 afterAll(() => {
   usageSpy.mockRestore();
-  setHubPublishOverrideForTesting();
 });
-setHubPublishOverrideForTesting(async () => {});
+captureHubPublishes(async () => {});
 
 const {
   DISK_PRESSURE_CLEAR_THRESHOLD_PERCENT,

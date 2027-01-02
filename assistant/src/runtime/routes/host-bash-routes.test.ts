@@ -17,6 +17,10 @@ import {
   test,
 } from "bun:test";
 
+import {
+  captureBroadcasts,
+  useHubClients,
+} from "../../__tests__/helpers/capture-broadcasts.js";
 import { HostBashProxy } from "../../daemon/host-bash-proxy.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import type { PendingInteraction } from "../pending-interactions.js";
@@ -33,16 +37,12 @@ const resolveSpy = spyOn(HostBashProxy.instance, "resolveResult");
 // Stored actor-principal-id keyed by clientId, populated by tests.
 const clientActorPrincipals = new Map<string, string>();
 
-setBroadcastOverrideForTesting(() => {});
-setHubClientsForTesting({
+captureBroadcasts(() => {});
+useHubClients({
   getActorPrincipalIdForClient: (clientId: string) =>
     clientActorPrincipals.get(clientId),
 });
 
-import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../assistant-event-hub.js";
 import {
   BadRequestError,
   ConflictError,
@@ -54,8 +54,6 @@ afterEach(() => clearPendingInteractions());
 
 afterAll(() => {
   resolveSpy.mockRestore();
-  setBroadcastOverrideForTesting();
-  setHubClientsForTesting();
 });
 
 const handleHostBashResult = ROUTES.find(

@@ -6,6 +6,7 @@ import {
 } from "@mycadet/plugin-api";
 import pino from "pino";
 
+import { captureBroadcasts } from "../../../../__tests__/helpers/capture-broadcasts.js";
 import { seedHistory } from "../../../../__tests__/helpers/conversation-history.js";
 import { useConversationRegistry } from "../../../../__tests__/helpers/conversation-registry.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
@@ -32,7 +33,6 @@ import {
 import { initializeDb } from "../../../../persistence/db-init.js";
 import type { QdrantSparseVector } from "../../../../persistence/embeddings/qdrant-client.js";
 import type { Message } from "../../../../providers/types.js";
-import { setBroadcastOverrideForTesting } from "../../../../runtime/assistant-event-hub.js";
 import { ConversationGraphMemory } from "../graph/conversation-graph-memory.js";
 import userPromptSubmitMemoryRetrieval from "./user-prompt-submit.js";
 import { shouldRunLegacyMemoryRetrieval } from "./user-prompt-submit.js";
@@ -93,7 +93,7 @@ const registry = useConversationRegistry();
 // `prepareMemory` for `memory_status`) through the shared `broadcastMessage`
 // hub. Stub it so tests can assert what the hook emits.
 const broadcastMessageMock = mock((_msg: unknown) => {});
-setBroadcastOverrideForTesting(broadcastMessageMock);
+captureBroadcasts(broadcastMessageMock);
 
 /** Canonical metrics payload the graph retriever attaches to a real hit. */
 function mockGraphMemory(

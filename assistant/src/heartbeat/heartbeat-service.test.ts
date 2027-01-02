@@ -21,6 +21,10 @@ import { setSystemTime } from "bun:test";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../__tests__/helpers/capture-broadcasts.js";
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useMessageTurns } from "../__tests__/helpers/message-turns.js";
@@ -45,10 +49,6 @@ import {
   oauthProviders,
 } from "../persistence/schema/oauth.js";
 import { GUARDIAN_PERSONA_TEMPLATE } from "../prompts/persona-resolver.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../runtime/assistant-event-hub.js";
 import type {
   RunBackgroundJobOptions,
   RunBackgroundJobResult,
@@ -95,7 +95,7 @@ type BroadcastedMessage = { type: string; [key: string]: unknown };
 const broadcastedMessages: BroadcastedMessage[] = [];
 let onBroadcast: ((msg: BroadcastedMessage) => void) | null = null;
 
-setBroadcastOverrideForTesting((msg: BroadcastedMessage) => {
+captureBroadcasts((msg: BroadcastedMessage) => {
   if (
     msg.conversationId !== STUB_CONVERSATION_ID &&
     msg.type === "heartbeat_conversation_created" &&
@@ -106,7 +106,7 @@ setBroadcastOverrideForTesting((msg: BroadcastedMessage) => {
   broadcastedMessages.push(msg);
   onBroadcast?.(msg);
 });
-setHubPublishOverrideForTesting(publishSpy);
+captureHubPublishes(publishSpy);
 
 const testWorkspaceDir = process.env.CADET_WORKSPACE_DIR!;
 const { app } = useOAuthConnections();

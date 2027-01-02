@@ -8,14 +8,18 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../../__tests__/helpers/capture-broadcasts.js";
 import { useCompletedMigrations } from "../../__tests__/helpers/completed-migrations.js";
 import { requestRuntime } from "../__tests__/runtime-request.js";
 import { actorIdentityHeaders } from "../__tests__/runtime-ws-test-utils.js";
 import { ROUTES as CONVERSATION_MANAGEMENT_ROUTES } from "./conversation-management-routes.js";
 
 // Avoid spinning up the real event hub for the pinned/groups branches.
-setBroadcastOverrideForTesting(() => {});
-setHubPublishOverrideForTesting(() => {});
+captureBroadcasts(() => {});
+captureHubPublishes(() => {});
 
 import { findConversation } from "../../daemon/conversation-registry.js";
 import {
@@ -35,10 +39,6 @@ import {
   conversationAssistantAttentionState,
   conversationAttentionEvents,
 } from "../../persistence/schema/notifications.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../assistant-event-hub.js";
 import {
   listConversationsResponseSchema,
   ROUTES as CONVERSATION_LIST_ROUTES,

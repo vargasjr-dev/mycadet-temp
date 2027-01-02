@@ -1,3 +1,7 @@
+import {
+  captureBroadcasts,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
@@ -36,10 +40,6 @@ import * as bindingStore from "../persistence/external-conversation-store.js";
 import { CONSOLIDATION_ALLOWED_TOOLS } from "../plugins/defaults/memory/substrate/consolidation-tool-surface.js";
 import * as disabledState from "../plugins/disabled-state.js";
 import type { Message } from "../providers/types.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
 import { ToolExecutor } from "../tools/executor.js";
 import {
   __clearRegistryForTesting,
@@ -86,8 +86,8 @@ const mockClientsByCapability = new Map<
   }>
 >();
 
-setBroadcastOverrideForTesting(() => {});
-setHubClientsForTesting({
+captureBroadcasts(() => {});
+useHubClients({
   listClientsByCapability: (cap: string) => {
     const clients = mockClientsByCapability.get(cap);
     if (clients) {

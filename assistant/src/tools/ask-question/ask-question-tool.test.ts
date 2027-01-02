@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { DesktopAutomationLease } from "../../desktop/desktop-automation-lease.js";
 import type {
@@ -14,9 +15,8 @@ let acquired = false;
 let released = false;
 let promptError: Error | undefined;
 
-import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import { get } from "../../runtime/pending-interactions.js";
-setBroadcastOverrideForTesting((event) => {
+captureBroadcasts((event) => {
   if (event.type !== "question_request") {
     return;
   }

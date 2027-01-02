@@ -3,44 +3,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { useDiskSamples } from "../../__tests__/helpers/disk-pressure.js";
-import type { AssistantEventEnvelope } from "../../api/index.js";
 import type { DiskUsageInfo } from "../../util/disk-usage.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-  setHubSubscribeOverrideForTesting,
-} from "../assistant-event-hub.js";
 
 let diskSample: DiskUsageInfo | null = null;
 useDiskSamples(async () => diskSample);
-const eventSubscribers = new Set<
-  (event: AssistantEventEnvelope) => void | Promise<void>
->();
-
-setBroadcastOverrideForTesting((message, conversationId) => {
-  const event = {
-    id: "test-event",
-    emittedAt: new Date().toISOString(),
-    message,
-    conversationId,
-  };
-  for (const callback of eventSubscribers) {
-    callback(event);
-  }
-});
-setHubPublishOverrideForTesting(async (event) => {
-  for (const callback of eventSubscribers) {
-    callback(event);
-  }
-});
-setHubSubscribeOverrideForTesting(({ callback }) => {
-  eventSubscribers.add(callback);
-  return {
-    dispose: () => {
-      eventSubscribers.delete(callback);
-    },
-  };
-});
 
 const {
   DISK_PRESSURE_OVERRIDE_CONFIRMATION,
@@ -156,8 +122,8 @@ async function expectRouteRejects(
 }
 
 async function flushPublishedEvents(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
+  // Let the hub finish its queued publishes before disposing the subscriber.
+  await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 beforeEach(() => {
@@ -168,7 +134,6 @@ beforeEach(() => {
 afterEach(() => {
   __resetDiskPressureGuardForTests();
   diskSample = null;
-  eventSubscribers.clear();
 });
 
 describe("disk pressure routes", () => {

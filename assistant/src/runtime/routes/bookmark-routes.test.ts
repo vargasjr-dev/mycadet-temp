@@ -13,6 +13,10 @@ import { beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../../__tests__/helpers/capture-broadcasts.js";
 import { BookmarkCreatedEventSchema } from "../../api/events/bookmark-created.js";
 import { BookmarkDeletedEventSchema } from "../../api/events/bookmark-deleted.js";
 import { RouteError } from "./errors.js";
@@ -21,10 +25,10 @@ import { RouteError } from "./errors.js";
 // without spinning up real SSE infrastructure.
 const publishCalls: unknown[] = [];
 
-setBroadcastOverrideForTesting((message: unknown, conversationId?: string) => {
+captureBroadcasts((message: unknown, conversationId?: string) => {
   publishCalls.push({ message, conversationId });
 });
-setHubPublishOverrideForTesting(async (event: unknown) => {
+captureHubPublishes(async (event: unknown) => {
   publishCalls.push(event);
 });
 
@@ -36,10 +40,6 @@ import {
   conversations,
   messages,
 } from "../../persistence/schema/conversations.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../assistant-event-hub.js";
 import {
   bookmarkDeleteResponseSchema,
   bookmarkListResponseSchema,

@@ -12,6 +12,7 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import {
   CancellationReason,
@@ -36,7 +37,6 @@ let clientResponse: Partial<InteractiveUiResult> & {
 let broadcastError: Error | null = null;
 
 import { findConversation } from "../daemon/conversation-registry.js";
-import { setBroadcastOverrideForTesting } from "./assistant-event-hub.js";
 const surfaceCalls: string[] = [];
 function connect(id: string) {
   registry.register(id, {
@@ -45,7 +45,7 @@ function connect(id: string) {
     surfaceState: new Map(),
   });
 }
-setBroadcastOverrideForTesting((event) => {
+captureBroadcasts((event) => {
   if (event.type !== "ui_surface_show") {
     return;
   }

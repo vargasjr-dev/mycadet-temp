@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import type { SimGuardianRequest } from "../__tests__/guardian-gateway-sim.js";
 import { useApprovalCardRequests } from "../__tests__/helpers/approval-card-requests.js";
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { seedHistory } from "../__tests__/helpers/conversation-history.js";
 import {
   bridgeState,
@@ -16,7 +17,6 @@ import {
   recordGuardianRequestDeliveries,
 } from "../notifications/guardian-delivery-recorder.js";
 import { getMessageById } from "../persistence/conversation-crud.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { withdrawGuardianRequestCards } from "./guardian-card-withdrawal.js";
 
 const requests = useApprovalCardRequests();
@@ -889,7 +889,7 @@ describe("recordGuardianRequestDeliveries", () => {
  */
 
 const broadcasts: AssistantEvent[] = [];
-setBroadcastOverrideForTesting((msg: AssistantEvent) => {
+captureBroadcasts((msg: AssistantEvent) => {
   broadcasts.push(msg);
 });
 

@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-  setHubPublishOverrideForTesting,
-} from "../runtime/assistant-event-hub.js";
+  captureBroadcasts,
+  captureHubPublishes,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 
 useWorkspaceDatabase();
@@ -34,13 +34,13 @@ type MockClient = {
 };
 let mockClients: MockClient[] = [];
 
-setBroadcastOverrideForTesting((msg) => {
+captureBroadcasts((msg) => {
   if (msg.type === "interaction_resolved") {
     return;
   }
   publishedEvents.push(msg);
 });
-setHubClientsForTesting({
+useHubClients({
   getClientById: (clientId: string) =>
     mockClients.find((c) => c.clientId === clientId),
   getActorPrincipalIdForClient: (clientId: string) =>
@@ -52,7 +52,7 @@ setHubClientsForTesting({
   listClientsByInterface: (interfaceId: string) =>
     mockClients.filter((c) => c.interfaceId === interfaceId),
 });
-setHubPublishOverrideForTesting(async (event) => {
+captureHubPublishes(async (event) => {
   // `interaction_resolved` envelopes are emitted by the
   // pending-interactions tracker for every resolution. They are
   // orthogonal to the host-browser wire messages these tests assert

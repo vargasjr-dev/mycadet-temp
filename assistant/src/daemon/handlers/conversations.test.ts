@@ -1,7 +1,6 @@
 import {
   afterAll,
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -11,6 +10,7 @@ import {
 } from "bun:test";
 
 import { useGuardianRequests } from "../../__tests__/guardian-gateway-sim.js";
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import {
   asConversation,
   mockMessageQueue,
@@ -19,7 +19,6 @@ import type { AssistantEvent } from "../../api/index.js";
 import type { QuestionPromptResult } from "../../permissions/question-prompter.js";
 import { questionPromptResultSchema } from "../../permissions/question-prompter.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../../runtime/pending-interactions.js";
 import type { Conversation } from "../conversation.js";
 import type {
@@ -199,12 +198,9 @@ describe("cancelGeneration", () => {
 
 describe("queued message handlers", () => {
   const broadcasts: AssistantEvent[] = [];
-  beforeAll(() => {
-    setBroadcastOverrideForTesting((msg: AssistantEvent) => {
-      broadcasts.push(msg);
-    });
+  captureBroadcasts((msg: AssistantEvent) => {
+    broadcasts.push(msg);
   });
-  afterAll(() => setBroadcastOverrideForTesting());
 
   /** A minimal queued message the queue fakes can hand back for `requestId`. */
   function queuedItem(requestId: string): QueuedMessage {

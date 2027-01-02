@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import { useAcpQueryLimits } from "../../__tests__/helpers/acp-query-limits.js";
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import { useCredentialRecords } from "../../__tests__/helpers/credential-records.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
@@ -28,7 +29,6 @@ import {
 } from "../../api/events/acp-session-update.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import { credentialKey } from "../../security/credential-key.js";
-import { setBroadcastOverrideForTesting } from "../assistant-event-hub.js";
 import * as pendingInteractions from "../pending-interactions.js";
 import { sessionEntrySchema } from "./acp-routes.js";
 import { FailedDependencyError, NotFoundError } from "./errors.js";
@@ -134,7 +134,7 @@ let approvalBehavior: "allow" | "deny" = "allow";
 const confirmationRequests: Array<Record<string, unknown>> = [];
 const broadcasts: Array<Record<string, unknown>> = [];
 
-setBroadcastOverrideForTesting((msg: { type?: string; requestId?: string }) => {
+captureBroadcasts((msg: { type?: string; requestId?: string }) => {
   broadcasts.push(jsonObjectSchema.parse(msg));
   if (
     msg?.type !== "confirmation_request" ||

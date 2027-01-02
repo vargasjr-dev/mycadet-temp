@@ -2,12 +2,12 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
+import {
+  captureBroadcasts,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { isObjectRecord } from "../util/object.js";
 
@@ -28,7 +28,7 @@ type MockClient = {
 };
 let mockClients: MockClient[] = [];
 
-setBroadcastOverrideForTesting(
+captureBroadcasts(
   (
     msg: Record<string, unknown> | null,
     _conversationId: unknown,
@@ -43,7 +43,7 @@ setBroadcastOverrideForTesting(
     sentOptions.push(options);
   },
 );
-setHubClientsForTesting({
+useHubClients({
   getClientById: (id: string) =>
     mockClients.find((c) => c.clientId === id) ?? undefined,
   getActorPrincipalIdForClient: (id: string) =>

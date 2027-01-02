@@ -21,7 +21,10 @@ import {
 } from "@mycadet/gateway-client";
 import { eq } from "drizzle-orm";
 
-import { getAssistantRuntimeBaseUrl, getRuntimeTimeoutMs } from "../../config.js";
+import {
+  getAssistantRuntimeBaseUrl,
+  getRuntimeTimeoutMs,
+} from "../../config.js";
 import { parseContactAutoApproveThreshold } from "../../db/contact-auto-approve-threshold.js";
 import { getGatewayDb } from "../../db/connection.js";
 import { fetchInfoForContacts } from "../../db/contacts-info-joiner.js";
@@ -532,8 +535,7 @@ export async function revokeInviteNative(
 /**
  * Redeem an invite natively through the gateway redemption engine
  * (verification/invite-redemption.ts): validation, membership gate, atomic
- * claim, the verified-channel ACL upsert, and the best-effort
- * `invite_redeemed` daemon info-mirror event all run inside the engine.
+ * claim and verified-channel upsert all run inside the engine.
  *
  * Returns the transport-agnostic redeem payload:
  *   - voice: `{ ok, type, memberId, inviteId? }` (memberId = the invite's

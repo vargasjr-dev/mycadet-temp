@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { z } from "zod";
 
 import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../../__tests__/helpers/capture-broadcasts.js";
+import {
   type FeedItem,
   FeedItemSchema,
   NotificationInboxResponseSchema,
@@ -18,10 +22,6 @@ import {
   conversations,
   messages,
 } from "../../persistence/schema/conversations.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../assistant-event-hub.js";
 
 /**
  * Unit tests for the `/v1/notifications/inbox` HTTP route handlers.
@@ -36,8 +36,8 @@ import {
 // reach into the real hub (which can pull in platform services we
 // don't want to boot in a unit test).
 const publishSpy = mock<(event: unknown) => Promise<void>>(async () => {});
-setBroadcastOverrideForTesting(() => {});
-setHubPublishOverrideForTesting(publishSpy);
+captureBroadcasts(() => {});
+captureHubPublishes(publishSpy);
 
 const {
   handleBulkSetFeedItemStatus: _handleBulkSetFeedItemStatus,

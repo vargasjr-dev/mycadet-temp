@@ -21,6 +21,10 @@ import {
   test,
 } from "bun:test";
 
+import {
+  captureBroadcasts,
+  useHubClients,
+} from "../../__tests__/helpers/capture-broadcasts.js";
 import { HostFileProxy } from "../../daemon/host-file-proxy.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import type { PendingInteraction } from "../pending-interactions.js";
@@ -38,24 +42,18 @@ const resolveSpy = spyOn(HostFileProxy.instance, "resolve");
 // each connected client.
 const clientActors = new Map<string, string>();
 
-setBroadcastOverrideForTesting(() => {});
-setHubClientsForTesting({
+captureBroadcasts(() => {});
+useHubClients({
   getActorPrincipalIdForClient: (clientId: string) =>
     clientActors.get(clientId),
 });
 
-import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../assistant-event-hub.js";
 import { BadRequestError, ForbiddenError } from "./errors.js";
 import { ROUTES } from "./host-file-routes.js";
 afterEach(() => clearPendingInteractions());
 
 afterAll(() => {
   resolveSpy.mockRestore();
-  setBroadcastOverrideForTesting();
-  setHubClientsForTesting();
 });
 
 const handleHostFileResult = ROUTES.find(

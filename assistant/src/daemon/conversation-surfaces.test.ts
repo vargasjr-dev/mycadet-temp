@@ -15,6 +15,11 @@ import pino from "pino";
 import { z } from "zod";
 
 import {
+  captureBroadcasts,
+  captureHubPublishes,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
+import {
   clearHubClients,
   registerHubClient,
 } from "../__tests__/helpers/hub-clients.js";
@@ -50,12 +55,7 @@ import {
 import { initializeDb } from "../persistence/db-init.js";
 import { contentBlockArraySchema } from "../providers/content-block-schema.js";
 import type { ContentBlock } from "../providers/types.js";
-import { setHubPublishOverrideForTesting } from "../runtime/assistant-event-hub.js";
-import {
-  assistantEventHub,
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
+import { assistantEventHub } from "../runtime/assistant-event-hub.js";
 import { InteractiveUiResult } from "../runtime/interactive-ui-types.js";
 import { getObjectProperty } from "../util/object.js";
 import type { Conversation } from "./conversation.js";
@@ -344,10 +344,7 @@ describe("createSurfaceMutex cleanup", () => {
 });
 
 describe("Surface data persistence", () => {
-  beforeAll(() => {
-    setBroadcastOverrideForTesting(() => {});
-  });
-  afterAll(() => setBroadcastOverrideForTesting());
+  captureBroadcasts(() => {});
 
   beforeAll(async () => {
     await initializeDb();
@@ -1095,13 +1092,10 @@ describe("History and completion", () => {
   let callOrder: string[] = [];
 
   let broadcastedMessages: AssistantEvent[] = [];
-  beforeAll(() => {
-    setBroadcastOverrideForTesting((msg: AssistantEvent) => {
-      callOrder.push(`broadcast:${msg.type}`);
-      broadcastedMessages.push(msg);
-    });
+  captureBroadcasts((msg: AssistantEvent) => {
+    callOrder.push(`broadcast:${msg.type}`);
+    broadcastedMessages.push(msg);
   });
-  afterAll(() => setBroadcastOverrideForTesting());
 
   // Stand-in for the persisted message store: `getMessages` reads it and
   // `updateMessageContent` writes back through JSON, so a read after a write
@@ -2947,10 +2941,7 @@ describe("Standalone payloads", () => {
    */
 
   let broadcastImpl: (msg: AssistantEvent) => void = () => {};
-  beforeAll(() => {
-    setBroadcastOverrideForTesting((msg: AssistantEvent) => broadcastImpl(msg));
-  });
-  afterAll(() => setBroadcastOverrideForTesting());
+  captureBroadcasts((msg: AssistantEvent) => broadcastImpl(msg));
 
   const objectListSchema = z.array(jsonObjectSchema);
 
@@ -3976,10 +3967,7 @@ describe("Standalone payloads", () => {
 
 describe("Standalone surfaces", () => {
   let broadcastImpl: (msg: AssistantEvent) => void = () => {};
-  beforeAll(() => {
-    setBroadcastOverrideForTesting((msg: AssistantEvent) => broadcastImpl(msg));
-  });
-  afterAll(() => setBroadcastOverrideForTesting());
+  captureBroadcasts((msg: AssistantEvent) => broadcastImpl(msg));
 
   // ── Helpers ──────────────────────────────────────────────────────────
 
@@ -6398,31 +6386,25 @@ describe("Computer use proxy", () => {
     },
   ];
 
-  beforeAll(() => {
-    setBroadcastOverrideForTesting((msg) => {
-      // `interaction_resolved` envelopes are emitted by the
-      // pending-interactions tracker for every resolution. They are
-      // orthogonal to the surface-proxy wire messages these tests assert
-      // on, so swallow them here.
-      if (msg.type === "interaction_resolved") {
-        return;
-      }
-      sentMessages.push(msg);
-    });
-    setHubClientsForTesting({
-      getClientById: (id: string) =>
-        mockCuClients.find((c) => c.clientId === id) ?? null,
-      getActorPrincipalIdForClient: (id: string) =>
-        mockCuClients.find((c) => c.clientId === id)?.actorPrincipalId,
-      listClientsByCapability: (cap: string) =>
-        cap === "host_cu" ? mockCuClients : [],
-      getMostRecentClientByCapability: (cap: string) =>
-        cap === "host_cu" && mockHasClient ? { id: "mock-client" } : null,
-    });
+  captureBroadcasts((msg) => {
+    // `interaction_resolved` envelopes are emitted by the
+    // pending-interactions tracker for every resolution. They are
+    // orthogonal to the surface-proxy wire messages these tests assert
+    // on, so swallow them here.
+    if (msg.type === "interaction_resolved") {
+      return;
+    }
+    sentMessages.push(msg);
   });
-  afterAll(() => {
-    setBroadcastOverrideForTesting();
-    setHubClientsForTesting();
+  useHubClients({
+    getClientById: (id: string) =>
+      mockCuClients.find((c) => c.clientId === id) ?? null,
+    getActorPrincipalIdForClient: (id: string) =>
+      mockCuClients.find((c) => c.clientId === id)?.actorPrincipalId,
+    listClientsByCapability: (cap: string) =>
+      cap === "host_cu" ? mockCuClients : [],
+    getMostRecentClientByCapability: (cap: string) =>
+      cap === "host_cu" && mockHasClient ? { id: "mock-client" } : null,
   });
   // ---------------------------------------------------------------------------
   // Test helpers
@@ -7564,12 +7546,9 @@ describe("starter task surface actions", () => {
 
 describe("Surface completion before turn persistence", () => {
   let broadcasts: AssistantEvent[] = [];
-  beforeAll(() => {
-    setBroadcastOverrideForTesting((msg: AssistantEvent) => {
-      broadcasts.push(msg);
-    });
+  captureBroadcasts((msg: AssistantEvent) => {
+    broadcasts.push(msg);
   });
-  afterAll(() => setBroadcastOverrideForTesting());
   let CONVERSATION_ID = "conv-in-flight-surface-1";
   let SURFACE_ID = "surface-in-flight-1";
   let idSeq = 0;
@@ -7807,13 +7786,13 @@ describe("handleSurfaceAction — launch_conversation dispatch", () => {
   let processStartedPromise = new Promise<void>((resolve) => {
     markProcessStarted = resolve;
   });
+  captureHubPublishes((event) => {
+    publishCalls.push(event);
+  });
   beforeEach(() => {
     publishCalls.length = 0;
     resetProcessHarness();
     nextKeyStoreResult = { conversationId: "conv-new" };
-    setHubPublishOverrideForTesting((event) => {
-      publishCalls.push(event);
-    });
     spyOn(keyStore, "getOrCreateConversation").mockImplementation(() => ({
       ...nextKeyStoreResult,
       conversationType: "chat",
@@ -7835,7 +7814,6 @@ describe("handleSurfaceAction — launch_conversation dispatch", () => {
     );
   });
   afterEach(() => {
-    setHubPublishOverrideForTesting();
     mock.restore();
   });
   type SurfaceType = import("../api/surfaces.js").SurfaceType;

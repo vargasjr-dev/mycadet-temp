@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
+  captureBroadcasts,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
 import { HostProxyCapability } from "../types/host-capabilities.js";
 import {
   evaluateHostProxyAttachment,
@@ -24,8 +24,8 @@ let mockClientsByCapability: Map<
   }[]
 > = new Map();
 
-setBroadcastOverrideForTesting(() => {});
-setHubClientsForTesting({
+captureBroadcasts(() => {});
+useHubClients({
   listClientsByCapability: (cap: string) =>
     mockClientsByCapability.get(cap) ?? [],
 });

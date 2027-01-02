@@ -6,19 +6,19 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { GuardianRequestWire } from "@mycadet/gateway-client";
 
 import { useGuardianRequests } from "../__tests__/guardian-gateway-sim.js";
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../__tests__/helpers/capture-broadcasts.js";
 import { getDb, getSqlite, resetDb } from "../persistence/db-connection.js";
 import { migrateNotificationInbox } from "../persistence/migrations/392-notification-inbox.js";
 import { runMigrationSteps } from "../persistence/migrations/run-migrations.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../runtime/assistant-event-hub.js";
 
 // The feed writer publishes `home_feed_updated` on every write; the hub is
 // stubbed so tests run without an SSE server. Mocked before the writer
 // module is imported so the import picks it up.
-setBroadcastOverrideForTesting(() => {});
-setHubPublishOverrideForTesting(() => {});
+captureBroadcasts(() => {});
+captureHubPublishes(() => {});
 
 const sim = useGuardianRequests();
 const {

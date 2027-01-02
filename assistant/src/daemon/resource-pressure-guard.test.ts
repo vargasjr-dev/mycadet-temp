@@ -1,18 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../__tests__/helpers/capture-broadcasts.js";
 import { ResourcePressureStatusChangedEventSchema } from "../api/events/resource-pressure-status-changed.js";
 import { ResourcePressureStatus } from "../api/events/resource-pressure-status-changed.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../runtime/assistant-event-hub.js";
 
 const broadcasts: unknown[] = [];
 
-setBroadcastOverrideForTesting((message: unknown) => {
+captureBroadcasts((message: unknown) => {
   broadcasts.push(message);
 });
-setHubPublishOverrideForTesting(() => {});
+captureHubPublishes(() => {});
 
 import { __resetContainerCpuSamplerForTests } from "../util/container-cpu-sampler.js";
 const {

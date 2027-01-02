@@ -1,3 +1,4 @@
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { seedConceptPage } from "../__tests__/helpers/concept-pages.js";
 import {
   embeddingConfig,
@@ -52,7 +53,7 @@ writeFileSync(
 
 const MEMORY_BLOCK_TEXT = "INJECTED_MEMORY_BLOCK";
 seedConceptPage("reply-style", MEMORY_BLOCK_TEXT);
-setBroadcastOverrideForTesting(() => {});
+captureBroadcasts(() => {});
 
 import {
   rejectRequest,
@@ -99,7 +100,6 @@ function usageIds() {
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { conversations } from "../persistence/schema/conversations.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import type { Tool, ToolContext, ToolExecutionResult } from "../tools/types.js";
 import { getWorkspaceDir } from "../util/layout.js";
 import { runLeaf, WorkflowUnknownProfileError } from "./leaf-runner.js";

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { useIsolatedEmbeddingWorkers } from "../../__tests__/helpers/embedding-workers.js";
 import { fetchMock as withFetchPreconnect } from "../../__tests__/helpers/fetch-mock.js";
 import { useMemorySecureKeyMap } from "../../__tests__/helpers/secure-keys.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
@@ -15,6 +16,7 @@ import {
   embedWithBackend,
   isEmbeddingDimensionAvailable,
   LazyLocalEmbeddingBackend,
+  resetEmbeddingShutdownForTesting,
   resetLocalEmbeddingFailureState,
   resolveBackendDimension,
   selectEmbeddingBackend,
@@ -46,6 +48,44 @@ const LOCAL_CONFIG = AssistantConfigSchema.parse({
       localModel: "BAAI/bge-small-en-v1.5",
     },
   },
+});
+
+describe("embedding backend shutdown", () => {
+  // A cached lazy backend may already hold a delegate from another test.
+  beforeEach(clearEmbeddingBackendCache);
+  useIsolatedEmbeddingWorkers();
+  afterEach(() => {
+    clearEmbeddingBackendCache();
+    resetEmbeddingShutdownForTesting();
+  });
+
+  test("shutdown reaps a busy local worker the cache has already forgotten", async () => {
+    const { backend } = await selectEmbeddingBackend(LOCAL_CONFIG);
+    assert(backend instanceof LazyLocalEmbeddingBackend);
+    const delegate = await backend["getDelegate"]();
+    assert(delegate instanceof LocalEmbeddingBackend);
+    let killed = false;
+    delegate["workerProc"] = {
+      pid: 7201,
+      exited: new Promise<number>(() => {}),
+      kill() {
+        killed = true;
+      },
+      stdin: { write: () => 0, flush: () => 0 },
+      stdout: new ReadableStream(),
+    };
+    delegate["terminateGraceMs"] = 10;
+    delegate["activeEmbeds"] = 1;
+
+    clearEmbeddingBackendCache();
+    expect(killed).toBe(false);
+
+    await shutdownEmbeddingBackends();
+
+    expect(killed).toBe(true);
+    clearEmbeddingBackendCache();
+    expect((await selectEmbeddingBackend(LOCAL_CONFIG)).backend).toBeNull();
+  });
 });
 
 describe("embedding backend cache invalidation", () => {
@@ -684,34 +724,4 @@ describe("custom OpenAI-compatible embedding backend selection", () => {
       ),
     ).toBeNull();
   });
-});
-
-// Keep shutdown last because it permanently disables backend selection.
-test("shutdown reaps a busy local worker the cache has already forgotten", async () => {
-  const config = AssistantConfigSchema.parse({
-    memory: { embeddings: { provider: "local" } },
-  });
-  const { backend } = await selectEmbeddingBackend(config);
-  assert(backend instanceof LazyLocalEmbeddingBackend);
-  const delegate = await backend["getDelegate"]();
-  assert(delegate instanceof LocalEmbeddingBackend);
-  let killed = false;
-  delegate["workerProc"] = {
-    pid: 7201,
-    exited: new Promise<number>(() => {}),
-    kill() {
-      killed = true;
-    },
-    stdin: { write: () => 0, flush: () => 0 },
-    stdout: new ReadableStream(),
-  };
-  delegate["terminateGraceMs"] = 10;
-  delegate["activeEmbeds"] = 1;
-
-  clearEmbeddingBackendCache();
-  expect(killed).toBe(false);
-
-  await shutdownEmbeddingBackends();
-
-  expect(killed).toBe(true);
 });

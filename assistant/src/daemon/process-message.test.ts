@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { makeCompactionResult } from "../__tests__/helpers/compaction-result.js";
 import { useCompletedMigrations } from "../__tests__/helpers/completed-migrations.js";
 import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
@@ -12,7 +13,6 @@ import type {
 import { getDb, getSqlite } from "../persistence/db-connection.js";
 import { attachments } from "../persistence/schema/conversations.js";
 import type { Message } from "../providers/types.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import { getObjectProperty } from "../util/object.js";
 import type { Conversation } from "./conversation.js";
 import type { MessagingConversationContext } from "./conversation-messaging.js";
@@ -493,7 +493,7 @@ describe("processMessage author", () => {
 
 const broadcastMessages: unknown[] = [];
 
-setBroadcastOverrideForTesting((msg: unknown) => {
+captureBroadcasts((msg: unknown) => {
   broadcastMessages.push(msg);
 });
 
