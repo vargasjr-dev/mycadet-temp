@@ -159,11 +159,8 @@ export {
   isValidE164,
   ListInvitesIpcResponseSchema,
   RedeemInviteByTokenRequestSchema,
-  RedeemInviteTokenIpcResponseSchema,
-  RedeemInviteVoiceIpcResponseSchema,
   RedeemVoiceInviteIpcResponseSchema,
   RedeemVoiceInviteRequestSchema,
-  RevokeInviteIpcResponseSchema,
 } from "./invite-contract.js";
 
 export type {
@@ -172,16 +169,12 @@ export type {
   GetActiveVoiceInviteRequest,
   InviteRedemptionOutcome,
   InviteRedemptionResult,
-  InvitesIpcMethod,
   InviteWire,
   ListInvitesIpcResponse,
   RedeemInviteByCodeRequest,
   RedeemInviteByTokenRequest,
-  RedeemInviteTokenIpcResponse,
-  RedeemInviteVoiceIpcResponse,
   RedeemVoiceInviteIpcResponse,
   RedeemVoiceInviteRequest,
-  RevokeInviteIpcResponse,
 } from "./invite-contract.js";
 
 // Verification-session contract (shared gateway ↔ daemon) — hash helper,

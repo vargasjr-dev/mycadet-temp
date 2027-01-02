@@ -1,21 +1,3 @@
-/**
- * Tests for Gateway invite IPC. Only HTTP can create an invite.
- *
- * `invites_trigger_call` is intentionally NOT a gateway IPC route: it stays
- * daemon-local on the assistant. The gateway HTTP call path validates its row
- * then delegates the provider call to the assistant via triggerInviteCallNative;
- * relaying it over IPC would loop gateway→assistant→gateway.
- *
- * Each route is driven directly through its handler. The shared native
- * functions from the HTTP module are mocked so these tests focus on the IPC
- * concerns: param validation (bad params throw) and that each route delegates
- * to its native function with the right params + returns its result shape.
- *
- * Behavioral parity of the native functions themselves with the HTTP handlers
- * is covered by contacts-control-plane-proxy.test.ts (which exercises the same
- * functions through the HTTP handlers).
- */
-
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 // ── Native function mocks (the single shared implementation) ──────────────────
@@ -26,41 +8,13 @@ let listInvitesNativeMock: ReturnType<typeof mock<ListFn>> = mock(async () => ({
   invites: [],
 }));
 
-type RevokeFn = (id: string) => Promise<{ invite: Record<string, unknown> }>;
-let revokeInviteNativeMock: ReturnType<typeof mock<RevokeFn>> = mock(
-  async () => ({ invite: { id: "inv_1", status: "revoked" } }),
-);
-
-type RedeemFn = (input: unknown) => Promise<Record<string, unknown>>;
-let redeemInviteNativeMock: ReturnType<typeof mock<RedeemFn>> = mock(
-  async () => ({ ok: true, type: "redeemed", memberId: "ct_1" }),
-);
-
 const actualProxyModule =
   await import("../http/routes/contacts-control-plane-proxy.js");
 
-// Mirrors the real InviteNativeError (statusCode + code) so the invites_redeem
-// route's parse rejection carries a 400 over the IPC wire.
-class MockInviteNativeError extends Error {
-  readonly statusCode: number;
-  readonly code: string;
-  constructor(message: string, statusCode: number, code: string) {
-    super(message);
-    this.name = "InviteNativeError";
-    this.statusCode = statusCode;
-    this.code = code;
-  }
-}
-
 mock.module("../http/routes/contacts-control-plane-proxy.js", () => ({
   ...actualProxyModule,
-  InviteNativeError: MockInviteNativeError,
   listInvitesNative: (...args: Parameters<ListFn>) =>
     listInvitesNativeMock(...args),
-  revokeInviteNative: (...args: Parameters<RevokeFn>) =>
-    revokeInviteNativeMock(...args),
-  redeemInviteNative: (...args: Parameters<RedeemFn>) =>
-    redeemInviteNativeMock(...args),
 }));
 
 // ContactStore backs the voice-invite routes; stub it so importing the module
@@ -81,14 +35,6 @@ function route(method: string) {
 
 beforeEach(() => {
   listInvitesNativeMock = mock(async () => ({ invites: [] }));
-  revokeInviteNativeMock = mock(async () => ({
-    invite: { id: "inv_1", status: "revoked" },
-  }));
-  redeemInviteNativeMock = mock(async () => ({
-    ok: true,
-    type: "redeemed",
-    memberId: "ct_1",
-  }));
 });
 
 describe("buildErrorResponse — typed-error envelope preservation", () => {
@@ -238,28 +184,25 @@ describe("GatewayIpcServer — protocol/validation errors carry status codes", (
     const res = await rpc(
       JSON.stringify({
         id: "r1",
-        method: "invites_revoke",
-        params: { id: "" },
+        method: "invites_list",
+        params: { status: 123 },
       }),
     );
     expect(res.id).toBe("r1");
     expect(res.statusCode).toBe(400);
     expect(res.errorCode).toBe("BAD_REQUEST");
     expect(String(res.error)).toContain("Invalid params");
-    expect(revokeInviteNativeMock).not.toHaveBeenCalled();
+    expect(listInvitesNativeMock).not.toHaveBeenCalled();
   });
 
-  test("invite creation is unavailable over Gateway IPC", async () => {
-    const res = await rpc(
-      JSON.stringify({
-        id: "r2",
-        method: "invites_create",
-        params: { contactId: "ct_1", sourceChannel: "telegram" },
-      }),
-    );
-    expect(res.statusCode).toBe(404);
-    expect(res.errorCode).toBe("UNKNOWN_METHOD");
-  });
+  test.each(["invites_create", "invites_revoke", "invites_redeem"])(
+    "%s is unavailable over Gateway IPC",
+    async (method) => {
+      const res = await rpc(JSON.stringify({ id: "r2", method, params: {} }));
+      expect(res.statusCode).toBe(404);
+      expect(res.errorCode).toBe("UNKNOWN_METHOD");
+    },
+  );
 
   test("unknown method → 404 UNKNOWN_METHOD", async () => {
     const res = await rpc(
@@ -286,119 +229,18 @@ describe("GatewayIpcServer — protocol/validation errors carry status codes", (
 });
 
 describe("invite IPC routes registration", () => {
-  test("registers only list, revoke, redeem and voice-invite methods", () => {
-    const methods = inviteRoutes.map((r) => r.method);
-    expect(methods).toContain("invites_redeem");
-    expect(methods).toContain("invites_list");
-    expect(methods).toContain("invites_revoke");
-    expect(methods).toContain("get_active_voice_invite");
-    expect(methods).toContain("redeem_voice_invite");
-    // The redemption engine claims its own rows internally — there is no
-    // standalone claim IPC method for the daemon to call.
-    expect(methods).not.toContain("record_invite_redemption");
-    // invites_trigger_call stays daemon-local on the assistant; relaying it
-    // here would loop gateway→assistant→gateway.
-    expect(methods).not.toContain("invites_trigger_call");
-    expect(inviteRoutes).toHaveLength(5);
+  test("registers only listing and live-call voice methods", () => {
+    expect(inviteRoutes.map((route) => route.method).sort()).toEqual([
+      "get_active_voice_invite",
+      "invites_list",
+      "redeem_voice_invite",
+    ]);
   });
 
   test("every route carries a Zod param schema", () => {
-    for (const m of [
-      "invites_redeem",
-      "invites_list",
-      "invites_revoke",
-      "get_active_voice_invite",
-      "redeem_voice_invite",
-    ]) {
-      expect(route(m).schema).toBeDefined();
+    for (const entry of inviteRoutes) {
+      expect(entry.schema).toBeDefined();
     }
-  });
-});
-
-describe("invites_redeem", () => {
-  test("token params dispatch to redeemInviteNative with the parsed token input", async () => {
-    redeemInviteNativeMock = mock(async () => ({
-      ok: true,
-      invite: { id: "inv_1" },
-      type: "redeemed",
-    }));
-    const result = await route("invites_redeem").handler({
-      token: "raw-token",
-      sourceChannel: "telegram",
-      externalUserId: "u_1",
-    });
-    expect(result).toEqual({
-      ok: true,
-      invite: { id: "inv_1" },
-      type: "redeemed",
-    });
-    expect(redeemInviteNativeMock.mock.calls[0][0]).toEqual({
-      kind: "token",
-      token: "raw-token",
-      sourceChannel: "telegram",
-      externalUserId: "u_1",
-      externalChatId: undefined,
-    });
-  });
-
-  test("voice params dispatch to redeemInviteNative with the parsed voice input", async () => {
-    redeemInviteNativeMock = mock(async () => ({
-      ok: true,
-      type: "redeemed",
-      memberId: "ct_1",
-      inviteId: "inv_1",
-    }));
-    const result = await route("invites_redeem").handler({
-      code: "123456",
-      callerExternalUserId: "+15550100001",
-    });
-    expect(result).toEqual({
-      ok: true,
-      type: "redeemed",
-      memberId: "ct_1",
-      inviteId: "inv_1",
-    });
-    expect(redeemInviteNativeMock.mock.calls[0][0]).toEqual({
-      kind: "voice",
-      code: "123456",
-      callerExternalUserId: "+15550100001",
-      assistantId: undefined,
-    });
-  });
-
-  test("invalid params throw a 400 typed error without calling the engine", async () => {
-    let thrown: unknown;
-    try {
-      // Token path without sourceChannel — shared validation rejects.
-      await route("invites_redeem").handler({ token: "raw-token" });
-    } catch (err) {
-      thrown = err;
-    }
-    expect(thrown).toBeInstanceOf(MockInviteNativeError);
-    expect((thrown as MockInviteNativeError).statusCode).toBe(400);
-    expect((thrown as MockInviteNativeError).message).toContain(
-      "sourceChannel",
-    );
-    expect(redeemInviteNativeMock).not.toHaveBeenCalled();
-  });
-
-  test("omitted params throw the token-required 400 (no engine call)", async () => {
-    await expect(route("invites_redeem").handler(undefined)).rejects.toThrow(
-      /token is required/,
-    );
-    expect(redeemInviteNativeMock).not.toHaveBeenCalled();
-  });
-
-  test("propagates an engine failure (e.g. invalid_or_expired)", async () => {
-    redeemInviteNativeMock = mock(async () => {
-      throw new MockInviteNativeError("invalid_or_expired", 400, "BAD_REQUEST");
-    });
-    await expect(
-      route("invites_redeem").handler({
-        code: "000000",
-        callerExternalUserId: "+15550100001",
-      }),
-    ).rejects.toThrow(/invalid_or_expired/);
   });
 });
 
@@ -447,28 +289,5 @@ describe("invites_list", () => {
     expect(route("invites_list").schema?.safeParse({ status: 5 }).success).toBe(
       false,
     );
-  });
-});
-
-describe("invites_revoke", () => {
-  test("requires a non-empty id", () => {
-    const schema = route("invites_revoke").schema;
-    expect(schema?.safeParse({ id: "inv_1" }).success).toBe(true);
-    expect(schema?.safeParse({ id: "" }).success).toBe(false);
-    expect(schema?.safeParse({}).success).toBe(false);
-  });
-
-  test("delegates to revokeInviteNative and returns the sanitized invite", async () => {
-    revokeInviteNativeMock = mock(async () => ({
-      invite: { id: "inv_9", status: "revoked" },
-    }));
-    const result = await route("invites_revoke").handler({ id: "inv_9" });
-    expect(result).toEqual({ invite: { id: "inv_9", status: "revoked" } });
-    expect(revokeInviteNativeMock.mock.calls[0][0]).toBe("inv_9");
-  });
-
-  test("throws on missing id (no native call)", async () => {
-    await expect(route("invites_revoke").handler({})).rejects.toThrow();
-    expect(revokeInviteNativeMock).not.toHaveBeenCalled();
   });
 });

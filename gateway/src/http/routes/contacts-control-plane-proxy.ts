@@ -465,7 +465,7 @@ export async function createInviteNative(
  * InviteNativeError(404) when the invite id is unknown, InviteNativeError(500)
  * on unexpected gateway error.
  */
-export async function revokeInviteNative(
+async function revokeInviteNative(
   inviteId: string,
 ): Promise<{ invite: Record<string, unknown> }> {
   let invite;
@@ -510,7 +510,7 @@ export async function revokeInviteNative(
  * message is the engine reason — voice collapses to the single generic
  * `invalid_or_expired` so callers probing codes learn nothing.
  */
-export async function redeemInviteNative(
+async function redeemInviteNative(
   input: RedeemInviteInput,
 ): Promise<Record<string, unknown>> {
   const store = new ContactStore();

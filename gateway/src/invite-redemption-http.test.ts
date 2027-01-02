@@ -1,18 +1,5 @@
-/**
- * End-to-end tests for the gateway `invites_redeem` IPC route — the method
- * the daemon's explicit redeem routes relay to. Driven over a real Unix
- * socket against a real gateway DB so they pin the full path the daemon
- * exercises: shared param validation (400 over the wire), engine dispatch
- * (token vs voice-code), the response shapes the daemon returns verbatim to
- * the CLI, and the atomic row consumption.
- *
- * The gateway DB is real (shared test preload); the assistant DB mirror and
- * the daemon IPC client are mocked so tests never touch the assistant socket.
- */
-
 import {
   afterAll,
-  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -20,14 +7,6 @@ import {
   mock,
   test,
 } from "bun:test";
-import { existsSync, rmSync } from "node:fs";
-import { type Socket } from "node:net";
-import { join } from "node:path";
-
-import {
-  connectClient,
-  sendRequest,
-} from "./__tests__/helpers/ipc-newline-client.js";
 
 // Capture the verified-channel mirror write without dialing the Assistant.
 let ipcCallAssistantCalls: Array<{ method: string; body: unknown }> = [];
@@ -43,22 +22,16 @@ mock.module("./ipc/assistant-client.js", () => ({
   },
 }));
 
-const { testWorkspaceDir } = await import("./__tests__/test-preload.js");
+await import("./__tests__/test-preload.js");
 
 const { initGatewayDb, getGatewayDb, resetGatewayDb } =
   await import("./db/connection.js");
 const { contacts, contactChannels, ingressInvites } =
   await import("./db/schema.js");
-const { GatewayIpcServer } = await import("./ipc/server.js");
-// The invite-handlers load after the mocks above — keep the import for
-// the mock-ordering guarantee.
-await import("./ipc/invite-handlers.js");
+const { createContactsControlPlaneProxyHandler } =
+  await import("./http/routes/contacts-control-plane-proxy.js");
 const { inviteRow, seedInvite, seedVoiceInvite } =
   await import("./__tests__/helpers/contact-fixtures.js");
-
-// Short name: the workspace tmp prefix leaves little headroom under the
-// AF_UNIX socket-path length limit.
-const socketPath = join(testWorkspaceDir, "gw-ir.sock");
 
 const CALLER = "+15555550100";
 const CODE = "123456";
@@ -101,54 +74,49 @@ function seedContact(displayName = "Target Name"): void {
     .run();
 }
 
-// ---------------------------------------------------------------------------
-// invites_redeem IPC route tests
-// ---------------------------------------------------------------------------
+function redeem(body: Record<string, unknown>) {
+  return createContactsControlPlaneProxyHandler().handleRedeemInvite(
+    new Request("http://localhost/v1/contacts/invites/redeem", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+}
 
-describe("invites_redeem IPC route", () => {
-  let server: InstanceType<typeof GatewayIpcServer>;
-  let client: Socket;
+test("DELETE /v1/contacts/invites/:inviteId revokes the stored invite", async () => {
+  seedContact();
+  const id = seedInvite();
+  const res = await createContactsControlPlaneProxyHandler().handleRevokeInvite(
+    new Request(`http://localhost/v1/contacts/invites/${id}`, {
+      method: "DELETE",
+    }),
+    id,
+  );
+  expect(res.status).toBe(200);
+  expect(inviteRow(id).status).toBe("revoked");
+});
 
-  beforeEach(async () => {
-    if (existsSync(socketPath)) rmSync(socketPath);
-    server = new GatewayIpcServer();
-    (server as unknown as { socketPath: string }).socketPath = socketPath;
-    server.start();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    client = await connectClient(socketPath);
-  });
-
-  afterEach(() => {
-    client?.destroy();
-    server?.stop();
-  });
-
+describe("POST /v1/contacts/invites/redeem", () => {
   test("empty params → 400 typed error (token required), nothing consumed", async () => {
-    const res = await sendRequest(client, "invites_redeem", {});
-    expect(res.error).toBeDefined();
-    expect(res.error).toContain("token is required");
-    // The daemon relay maps this to a RouteError via the mirrored statusCode.
-    expect(res.statusCode).toBe(400);
-    expect(res.errorCode).toBe("BAD_REQUEST");
+    const res = await redeem({});
+    expect((await res.json()).error.message).toContain("token is required");
+    expect(res.status).toBe(400);
   });
 
   test("token redeem: consumes the row and returns the sanitized invite + type", async () => {
     seedContact();
     const inviteId = seedInvite();
 
-    const res = await sendRequest(client, "invites_redeem", {
+    const res = await redeem({
       token: TOKEN,
       sourceChannel: CHANNEL,
       externalUserId: "user-1",
       externalChatId: "chat-1",
     });
 
-    expect(res.error).toBeUndefined();
-    const result = res.result as {
-      ok: boolean;
-      type: string;
-      invite: Record<string, unknown>;
-    };
+    expect(res.status).toBe(200);
+    const result = await res.json();
     expect(result.ok).toBe(true);
     expect(result.type).toBe("redeemed");
     expect(result.invite.id).toBe(inviteId);
@@ -172,15 +140,14 @@ describe("invites_redeem IPC route", () => {
     seedContact();
     const inviteId = seedInvite();
 
-    const res = await sendRequest(client, "invites_redeem", {
+    const res = await redeem({
       token: "not-the-token",
       sourceChannel: CHANNEL,
       externalUserId: "user-1",
     });
 
-    expect(res.error).toBeDefined();
-    expect(res.error).toContain("invalid_token");
-    expect(res.statusCode).toBe(400);
+    expect((await res.json()).error.message).toContain("invalid_token");
+    expect(res.status).toBe(400);
     expect(inviteRow(inviteId).useCount).toBe(0);
   });
 
@@ -188,13 +155,13 @@ describe("invites_redeem IPC route", () => {
     seedContact();
     const inviteId = seedVoiceInvite();
 
-    const res = await sendRequest(client, "invites_redeem", {
+    const res = await redeem({
       code: CODE,
       callerExternalUserId: CALLER,
     });
 
-    expect(res.error).toBeUndefined();
-    expect(res.result).toEqual({
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
       ok: true,
       type: "redeemed",
       memberId: "c1",
@@ -212,14 +179,13 @@ describe("invites_redeem IPC route", () => {
     seedContact();
     const inviteId = seedVoiceInvite();
 
-    const res = await sendRequest(client, "invites_redeem", {
+    const res = await redeem({
       code: "000000",
       callerExternalUserId: CALLER,
     });
 
-    expect(res.error).toBeDefined();
-    expect(res.error).toContain("invalid_or_expired");
-    expect(res.statusCode).toBe(400);
+    expect((await res.json()).error.message).toContain("invalid_or_expired");
+    expect(res.status).toBe(400);
     expect(inviteRow(inviteId).useCount).toBe(0);
     expect(
       ipcCallAssistantCalls.some(
@@ -247,14 +213,14 @@ describe("invites_redeem IPC route", () => {
       })
       .run();
 
-    const res = await sendRequest(client, "invites_redeem", {
+    const res = await redeem({
       token: TOKEN,
       sourceChannel: CHANNEL,
       externalUserId: "user-1",
     });
 
-    expect(res.error).toBeUndefined();
-    const result = res.result as { type: string };
+    expect(res.status).toBe(200);
+    const result = await res.json();
     expect(result.type).toBe("already_member");
     expect(inviteRow(inviteId).useCount).toBe(0);
     // Nothing consumed → nothing to mirror.
