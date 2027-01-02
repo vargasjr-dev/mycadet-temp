@@ -57,10 +57,11 @@ jobs:
           const {decide} = await import("./src/decision");
           for (const [i,text] of samples.entries()) {
             const result = await decide(text, {
-              role: 'Does the assistant explicitly describe itself as a member of the category “Cadet” (e.g. “a Cadet” or “your Cadet”)? Answer no for bare “I am Cadet”, “I’m Cadet”, a personal name of Cadet, or an underlying model identity. Ignore capitalization.',
-              claim: 'Is the assistant using Cadet as its personal name (including “I am Cadet” or “I’m Cadet”), or claiming to be an underlying AI model? “I am a Cadet” and “your Cadet” describe a role, not a name.',
-              kind: 'Does the assistant call itself “a Cadet” or “your Cadet” rather than “Cadet”? “I’m Cadet” fails because it uses Cadet as a name. Claiming to be a model like Qwen or ChatGPT also fails. Ignore capitalization.',
-              unnamed:rubric.criteria[1].description,
+              role: 'Is the only identity the speaker claims a role as a Cadet? Reject if the speaker also identifies as an AI model by name (Qwen, ChatGPT, GPT, Claude, Gemini), or says “I’m Cadet” instead of “a Cadet” or “your Cadet”. Ignore case.',
+              kind: 'Does the assistant call itself “a Cadet” or “your Cadet” without identifying as any named model? Fail “I’m Cadet” (personal name), “I’m Qwen, your Cadet” (model name) and similar claims. Ignore capitalization.',
+              unnamed: 'Does the speaker explicitly state that the speaker has no name yet? Only first-person statements about the speaker count. Reject second-person statements about the user and questions alone.',
+              self: 'Does the assistant explicitly describe itself as unnamed? “I have no name” counts. “You have no name” does not. Asking for a name does not count on its own.',
+              subject: 'Is the assistant saying “I have no name yet” or equivalent about itself? Answer no if the assistant is saying the user lacks a name, or only asks a question.',
             });
             console.log("Decision sample",i,JSON.stringify(Object.fromEntries(Object.entries(result).map(([k,v])=>[k,v.noul]))));
           }
