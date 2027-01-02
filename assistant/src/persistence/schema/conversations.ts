@@ -194,6 +194,7 @@ export const toolInvocations = sqliteTable(
     input: text("input").notNull(),
     result: text("result").notNull(),
     decision: text("decision").notNull(),
+    isError: integer("is_error", { mode: "boolean" }),
     riskLevel: text("risk_level").notNull(),
     matchedTrustRuleId: text("matched_trust_rule_id"),
     durationMs: integer("duration_ms").notNull(),

@@ -1330,5 +1330,31 @@
     "checkingDescription": "Checking notification permission…",
     "openTabDescription": "Keep a Cadet tab open to receive alerts. Closing or suspending the tab, or going offline, pauses delivery.",
     "enable": "Enable notifications"
+  },
+  "activity": {
+    "title": "Activity",
+    "allConversations": "All conversations",
+    "conversationTools": "Tool calls in this conversation",
+    "description": "Recent tool calls, newest first. Open a call to see its input and result preview.",
+    "allOutcomes": "All outcomes",
+    "allTools": "All tools",
+    "outcomeFilterAria": "Filter by outcome",
+    "toolFilterAria": "Filter by tool",
+    "outcome": {
+      "ran": "Ran",
+      "failed": "Failed",
+      "blocked": "Blocked"
+    },
+    "loadFailed": "Couldn't load the activity. Your assistant may need an update.",
+    "retry": "Try again",
+    "empty": "Your assistant hasn't used any tools yet.",
+    "noMatches": "No tool calls match these filters.",
+    "loadMore": "Load more",
+    "untitledConversation": "Untitled conversation",
+    "input": "Input",
+    "result": "Result",
+    "noResult": "No result",
+    "risk": "Risk: {level}",
+    "openConversation": "Open conversation"
   }
 }

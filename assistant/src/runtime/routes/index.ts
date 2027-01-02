@@ -9,6 +9,7 @@ import { ROUTES as MEMORY_WORKER_ROUTES } from "../../plugins/defaults/memory/sr
 import { ROUTES as ACP_CLAUDE_AUTH_ROUTES } from "./acp-claude-auth-routes.js";
 import { ROUTES as ACP_ROUTES } from "./acp-routes.js";
 import { ROUTES as ACTIVATION_ROUTES } from "./activation-routes.js";
+import { ROUTES as ACTIVITY_TOOLS_ROUTES } from "./activity-tools-routes.js";
 import { ROUTES as APP_MANAGEMENT_ROUTES } from "./app-management-routes.js";
 import { ROUTES as APP_ROUTES } from "./app-routes.js";
 import { ROUTES as APPROVAL_ROUTES } from "./approval-routes.js";
@@ -256,6 +257,7 @@ export const ROUTES: RouteDefinition[] = [
   ...RECORDING_ROUTES,
   ...RENAME_CONVERSATION_ROUTES,
   ...MONITORING_ROUTES,
+  ...ACTIVITY_TOOLS_ROUTES,
   ...RETROSPECTIVE_ROUTES,
   ...SCHEDULE_ROUTES,
   ...SCHEDULE_WORKER_ROUTES,

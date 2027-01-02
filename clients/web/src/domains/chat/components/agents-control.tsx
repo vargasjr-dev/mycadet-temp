@@ -15,6 +15,8 @@
  */
 
 import { useState } from "react";
+import { Link } from "react-router";
+import { routes } from "@/utils/routes";
 
 import { AdaptivePopover } from "@/domains/chat/components/adaptive-popover";
 import {
@@ -29,6 +31,7 @@ import type { ConversationActivity } from "@/domains/chat/hooks/use-conversation
 
 export interface AgentsControlProps {
   activity: ConversationActivity;
+  conversationId?: string | null;
   /**
    * Opens a session's detail. Defaults to the descriptor's own route, which is
    * what the floating cluster wants; the transcript passes its own handler so
@@ -47,11 +50,13 @@ export interface AgentsControlProps {
 
 export function AgentsControl({
   activity,
+  conversationId,
   onOpenRow,
   onStopRow,
   "data-testid": dataTestId = "agents-control",
 }: AgentsControlProps) {
   const { t } = useTranslation("chat");
+  const { t: settings } = useTranslation("settings");
   const { running, completed } = activity;
   // Owned here so opening a row can close the panel. On touch the panel is a
   // modal sheet, and a detail opened behind it is unreachable until the sheet
@@ -125,6 +130,15 @@ export function AgentsControl({
             />
           );
         })}
+        {conversationId && (
+          <Link
+            className="border-t border-[var(--border-base)] px-2 pt-2 text-body-small-default text-[var(--content-secondary)] hover:underline"
+            to={routes.settings.activityForConversation(conversationId)}
+            onClick={() => setOpen(false)}
+          >
+            {settings("activity.conversationTools")}
+          </Link>
+        )}
       </div>
     </AdaptivePopover>
   );

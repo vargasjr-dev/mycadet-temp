@@ -1,9 +1,12 @@
-import { count, desc, eq, lt } from "drizzle-orm";
+import { and, count, desc, eq, lt, or, sql } from "drizzle-orm";
 import { v4 as uuid } from "uuid";
 
 import { runAsyncSqlite } from "../persistence/db-async-query.js";
 import { getDb } from "../persistence/db-connection.js";
-import { toolInvocations } from "../persistence/schema/conversations.js";
+import {
+  conversations,
+  toolInvocations,
+} from "../persistence/schema/conversations.js";
 import { getLogger } from "../util/logger.js";
 
 export interface ToolInvocationRecord {
@@ -12,6 +15,7 @@ export interface ToolInvocationRecord {
   input: string;
   result: string;
   decision: string;
+  isError?: boolean;
   riskLevel: string;
   matchedTrustRuleId?: string;
   durationMs: number;
@@ -35,6 +39,7 @@ export function recordToolInvocation(record: ToolInvocationRecord): void {
       input: record.input,
       result: record.result,
       decision: record.decision,
+      isError: record.isError,
       riskLevel: record.riskLevel,
       matchedTrustRuleId: record.matchedTrustRuleId,
       durationMs: record.durationMs,
@@ -70,7 +75,89 @@ export function getRecentInvocations(limit: number) {
     .all();
 }
 
-const log = getLogger("audit-log");
+export type ToolInvocationOutcome = "ran" | "failed" | "blocked";
+
+// "Ran" includes legacy calls whose returned error flag was never recorded.
+const outcome = sql<ToolInvocationOutcome>`case
+  when ${toolInvocations.decision} = 'denied' then 'blocked'
+  when ${toolInvocations.decision} = 'error' or ${toolInvocations.isError} = 1 then 'failed'
+  else 'ran' end`;
+
+/** Where a page of {@link listToolInvocations} ends: its last row. */
+export interface ToolInvocationCursor {
+  createdAt: number;
+  id: string;
+}
+
+export interface ToolInvocationFilter {
+  limit: number;
+  /** Return rows older than this one only. */
+  before?: ToolInvocationCursor;
+  conversationId?: string;
+  toolName?: string;
+  outcome?: ToolInvocationOutcome;
+}
+
+/**
+ * Tool calls, newest first, each with its conversation's title. Rows that
+ * share a timestamp are ordered by id, so a page boundary between them
+ * neither repeats nor drops one.
+ */
+export function listToolInvocations(filter: ToolInvocationFilter) {
+  const conditions = [];
+  if (filter.before) {
+    conditions.push(
+      or(
+        lt(toolInvocations.createdAt, filter.before.createdAt),
+        and(
+          eq(toolInvocations.createdAt, filter.before.createdAt),
+          lt(toolInvocations.id, filter.before.id),
+        ),
+      ),
+    );
+  }
+  if (filter.conversationId) {
+    conditions.push(eq(toolInvocations.conversationId, filter.conversationId));
+  }
+  if (filter.toolName) {
+    conditions.push(eq(toolInvocations.toolName, filter.toolName));
+  }
+  if (filter.outcome) {
+    conditions.push(eq(outcome, filter.outcome));
+  }
+  return getDb()
+    .select({
+      invocation: toolInvocations,
+      outcome,
+      conversationTitle: conversations.title,
+    })
+    .from(toolInvocations)
+    .leftJoin(
+      conversations,
+      eq(conversations.id, toolInvocations.conversationId),
+    )
+    .where(and(...conditions))
+    .orderBy(desc(toolInvocations.createdAt), desc(toolInvocations.id))
+    .limit(filter.limit)
+    .all()
+    .map(({ invocation, conversationTitle, outcome }) => ({
+      ...invocation,
+      conversationTitle,
+      outcome,
+    }));
+}
+
+/** Every tool name in the log, for a filter to offer. */
+export function listInvokedToolNames(): string[] {
+  return getDb()
+    .selectDistinct({ toolName: toolInvocations.toolName })
+    .from(toolInvocations)
+    .orderBy(toolInvocations.toolName)
+    .all()
+    .map((row) => row.toolName);
+}
+
+const log = getLogger("tool-usage-store");
 
 /**
  * Delete tool invocation records older than the specified number of

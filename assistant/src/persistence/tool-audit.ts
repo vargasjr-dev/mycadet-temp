@@ -39,6 +39,7 @@ interface ExecutedAuditEntry {
   input: Record<string, unknown>;
   /** Raw (pre-sanitization) result content shown to the model. */
   resultContent: string;
+  isError?: boolean;
   /**
    * Byte size of the RAW result content, measured before sensitive-output
    * extraction rewrites it. Only the size leaves the device, never the payload.
@@ -90,6 +91,7 @@ export function recordToolExecuted(entry: ExecutedAuditEntry): void {
     input: redactToolInput(entry.input, rawInput),
     result: redactSecrets(entry.resultContent).slice(0, RESULT_PREVIEW_LIMIT),
     decision: entry.decision,
+    isError: entry.isError,
     riskLevel: entry.riskLevel,
     matchedTrustRuleId: entry.matchedTrustRuleId,
     durationMs: entry.durationMs,

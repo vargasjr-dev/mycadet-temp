@@ -68,6 +68,8 @@ export function SettingsLayout() {
           return t("sidebar.privacy", "Permissions & Privacy");
         case "billing":
           return t("sidebar.usage", "Usage");
+        case "activity":
+          return t("activity.title");
         case "community":
           return t("sidebar.community", "Community");
         case "debug":

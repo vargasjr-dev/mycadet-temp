@@ -320,6 +320,7 @@ export class ToolExecutor {
         toolName: name,
         input,
         resultContent: safeResult.content,
+        isError: safeResult.isError === true,
         resultBytes: rawResultBytes,
         decision,
         riskLevel,

@@ -1328,5 +1328,31 @@
     "checkingDescription": "正在检查通知权限…",
     "openTabDescription": "请保持 Cadet 标签页打开以接收提醒。关闭或暂停标签页以及断网会暂停通知发送。",
     "enable": "启用通知"
+  },
+  "activity": {
+    "title": "活动",
+    "allConversations": "所有对话",
+    "conversationTools": "此对话中的工具调用",
+    "description": "最近的工具调用，最新的在前。展开调用可查看输入和结果预览。",
+    "allOutcomes": "所有结果",
+    "allTools": "所有工具",
+    "outcomeFilterAria": "按结果筛选",
+    "toolFilterAria": "按工具筛选",
+    "outcome": {
+      "ran": "已运行",
+      "failed": "失败",
+      "blocked": "已阻止"
+    },
+    "loadFailed": "无法加载活动。你的助手可能需要更新。",
+    "retry": "重试",
+    "empty": "你的助手还没有使用过任何工具。",
+    "noMatches": "没有符合这些筛选条件的工具调用。",
+    "loadMore": "加载更多",
+    "untitledConversation": "未命名对话",
+    "input": "输入",
+    "result": "结果",
+    "noResult": "无结果",
+    "risk": "风险：{level}",
+    "openConversation": "打开对话"
   }
 }

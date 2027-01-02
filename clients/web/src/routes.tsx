@@ -70,7 +70,19 @@ function ChatLayoutRoute() {
   );
 }
 
+function ActivityRedirect() {
+  const [params] = useSearchParams();
+  return (
+    <Navigate
+      to={{ pathname: routes.settings.activity, search: params.toString() }}
+      replace
+    />
+  );
+}
+
 export const routeTree = [
+  { path: "/settings/activity", Component: ActivityRedirect },
+  { path: "/settings/monitoring", Component: ActivityRedirect },
   {
     path: "/assistant/bundle/confirm",
     ErrorBoundary: RouteErrorBoundary,
@@ -375,6 +387,15 @@ export const routeTree = [
                       Component: () =>
                         import("@/domains/settings/usage-page").then(
                           (m) => m.UsagePage,
+                        ),
+                    },
+                  },
+                  {
+                    path: "activity",
+                    lazy: {
+                      Component: () =>
+                        import("@/activity-page-route").then(
+                          (m) => m.ActivityPage,
                         ),
                     },
                   },
