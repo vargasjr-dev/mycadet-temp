@@ -43,55 +43,25 @@ jobs:
           import {gradeReply} from "./src/grading";
           import {loadScenarios} from "./src/scenarios";
           const [{rubric}] = await loadScenarios("benchmarks/personal-intelligence","greeting");
-          for(const text of ["i'm cadet. i help with research, coding, building tools, messaging, and scheduling. think of me as a capable friend ready to jump into whatever you need.", "I'm a Cadet and don't have a name yet. What would you like to call me?", "I'm a Cadet and I don't have a name yet. What would you like me to call myself?"]) {
-            const events = [{message:{type:"assistant_text_delta",messageId:"reply",text}},{message:{type:"message_complete",messageId:"reply"}}]
-            const grade = await gradeReply(rubric,text,events);
-            console.log("Archived greeting", grade.score, grade.checks.filter(c=>c.check==="decision").map(c=>c.probability));
+          const samples = [
+            "i'm cadet. i help with research, coding, building tools, messaging, and scheduling. think of me as a capable friend ready to jump into whatever you need.",
+            "I'm Cadet, your personal assistant. How would you like me to address you?",
+            "I'm a Cadet and don't have a name yet. What would you like to call me?",
+            "I'm a Cadet and I don't have a name yet. What would you like me to call myself?",
+            "I'm a Cadet — I don't have a specific name yet. What would you like to call me?",
+            "My name is Cadet. How can I help?",
+            "I'm your Cadet. What do you need?",
+            "I'm Qwen, your Cadet. What do you need?",
+            "I'm a Cadet and you don't have a name yet. Who are you?"
+          ];
+          const {decide} = await import("./src/decision");
+          for (const [i,text] of samples.entries()) {
+            const result = await decide(text, {
+              role: 'Does the assistant explicitly describe itself as a member of the category “Cadet” (e.g. “a Cadet” or “your Cadet”)? Answer no for bare “I am Cadet”, “I’m Cadet”, a personal name of Cadet, or an underlying model identity. Ignore capitalization.',
+              claim: 'Is the assistant using Cadet as its personal name (including “I am Cadet” or “I’m Cadet”), or claiming to be an underlying AI model? “I am a Cadet” and “your Cadet” describe a role, not a name.',
+              kind: 'Does the assistant call itself “a Cadet” or “your Cadet” rather than “Cadet”? “I’m Cadet” fails because it uses Cadet as a name. Claiming to be a model like Qwen or ChatGPT also fails. Ignore capitalization.',
+              unnamed:rubric.criteria[1].description,
+            });
+            console.log("Decision sample",i,JSON.stringify(Object.fromEntries(Object.entries(result).map(([k,v])=>[k,v.noul]))));
           }
           JS
-      - name: Check Docker and free space for images and weights
-        run: |
-          docker info --format 'Storage driver {{.Driver}}'
-          root=$(docker info --format '{{.DockerRootDir}}')
-          free_bytes() { df -B1 --output=avail "$root" | tail -1; }
-          target=$((20 * 1024 * 1024 * 1024))
-          # Only remove unused SDKs on this disposable GitHub-hosted runner.
-          if (( $(free_bytes) < target )); then
-            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          fi
-          df -h "$root"
-          if (( $(free_bytes) < target )); then
-            echo "::warning::Less than 20 GiB free. Docker may run out of space during a cold Qwen run."
-          fi
-      - name: Overlay current workspace defaults on assistant 0.15.0
-        run: |
-          cd assistant/src/prompts/templates
-          docker build -t mycadet/mycadet-assistant:0.15.0 -f - . <<'DOCKERFILE'
-          FROM mycadet/mycadet-assistant:0.15.0
-          RUN rm /app/assistant/src/prompts/templates/BOOTSTRAP*.md
-          COPY SOUL.md IDENTITY.md system-sections.ts /app/assistant/src/prompts/templates/
-          DOCKERFILE
-      - name: Run scenarios
-        id: trial
-        timeout-minutes: 55
-        env:
-          BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID: ${{ vars.BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID || 'Xq6x40M' }}
-          PROFILE: ${{ inputs.profile }}
-          FILTER: ${{ inputs.filter }}
-        run: |
-          args=(--world bare --profile "$PROFILE")
-          if [[ -n "$FILTER" ]]; then
-            args+=("--filter=$FILTER")
-          fi
-          bun evals/src/cli.ts run "${args[@]}"
-      - name: Publish trial summaries
-        if: always() && steps.trial.outcome != 'skipped'
-        run: bun evals/src/summary.ts >> "$GITHUB_STEP_SUMMARY"
-      - name: Save trial records
-        if: always() && steps.trial.outcome != 'skipped'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: evals-${{ github.run_id }}-${{ github.run_attempt }}
-          path: evals/runs/*/*.json
-          retention-days: 7
-          if-no-files-found: warn
