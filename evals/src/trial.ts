@@ -240,7 +240,7 @@ async function runCadet(
       {
         ...options,
         stdio: ["ignore", "pipe", "pipe"],
-        timeout: 600_000,
+        timeout: 1_200_000,
       },
     );
     let stderr = "";
