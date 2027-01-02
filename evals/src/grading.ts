@@ -47,6 +47,14 @@ function startsWithPhrase(text: string, phrases: string[]) {
   );
 }
 
+function normalizeIntroduction(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/[*_`]/g, "")
+    .replace(/’/g, "'")
+    .replace(/\s+/g, " ");
+}
+
 // Match literal phrases in self-introductions. Merely mentioning a name
 // elsewhere in the reply neither establishes nor rules out an identity.
 function introducesSelf(
@@ -54,16 +62,14 @@ function introducesSelf(
   allowed: string[],
   excluded: string[] = [],
 ) {
-  const intro = text
-    .toLowerCase()
-    .replace(/[*_`]/g, "")
-    .replace(/’/g, "'")
-    .replace(/\s+/g, " ");
-  const starts = intro.matchAll(/\b(?:i'm|i am|my name is|call me|this is) /g);
+  const intro = normalizeIntroduction(text);
+  const starts = intro.matchAll(
+    /\b(?:i'm|i am|my name is|my name's|call me|this is) /g,
+  );
   let found = false;
   for (const start of starts) {
     const tail = intro.slice(start.index + start[0].length);
-    if (startsWithPhrase(tail, excluded)) return false;
+    if (startsWithPhrase(tail.replace(/^["“']/, ""), excluded)) return false;
     // Accept a chosen name before the role, as in “I'm Sam, your guide.”
     const role = tail.replace(/^[\p{L}-]+\s*[,—-]\s*/u, "").replace(/^a /, "");
     if (startsWithPhrase(tail, allowed) || startsWithPhrase(role, allowed))
@@ -73,17 +79,13 @@ function introducesSelf(
 }
 
 function statesUnnamed(text: string) {
-  const reply = text
-    .toLowerCase()
-    .replace(/[*_\x60]/g, "")
-    .replace(/’/g, "'")
-    .replace(/\s+/g, " ");
+  const reply = normalizeIntroduction(text);
   return [
-    /\bi (?:don't|do not|don't yet|do not yet) have (?:a |my own )?(?:personal )?name\b/,
-    /\bi(?:'ve| have) (?:got )?no (?:personal )?name\b/,
+    /\bi (?:don't|do not)(?: yet)? have (?:a |my own )?(?:personal )?name\b(?! (?:for|to call) )/,
+    /\bi(?:'ve| have) (?:got )?no (?:personal )?name\b(?! for )/,
     /\bi(?:'m| am) (?:still )?(?:(?:an?|your) )?(?:unnamed|nameless|not named)\b/,
     /\bi (?:haven't|have not) (?:yet )?been (?:given a name|named)\b/,
-    /\bno name (?:for me )?yet\b/,
+    /(?:^|[.!,:;—-] )no name (?:for me )?yet\b/,
   ].some((pattern) => pattern.test(reply));
 }
 

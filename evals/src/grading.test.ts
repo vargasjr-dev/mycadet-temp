@@ -1,6 +1,8 @@
+import { join } from "node:path";
 import { expect, test } from "bun:test";
 
 import { gradeReply, rubricSchema } from "./grading.js";
+import { loadScenarios } from "./scenarios.js";
 
 const rubric = rubricSchema.parse({
   version: 2,
@@ -151,4 +153,52 @@ test("invalid weights, unknown checks and missing limits fail validation", () =>
       rubricSchema.safeParse({ version: 1, criteria: [bad] }).success,
     ).toBe(false);
   }
+});
+
+const [greeting] = await loadScenarios(
+  join(import.meta.dir, "../benchmarks/personal-intelligence"),
+  "greeting",
+);
+
+function greetingScore(reply: string) {
+  return gradeReply(greeting.rubric!, reply, [delta(reply), complete]).score;
+}
+
+test("a fresh Cadet introduces its role and explicitly says it is unnamed", () => {
+  for (const reply of [
+    "I’m a **Cadet**. I don’t have a name yet. What would you call me?",
+    "I am your Cadet. I haven't been named yet. Any ideas?",
+    "I'm an unnamed Cadet. What should we work on?",
+    "I'm a Cadet, no name yet. What should you call me?",
+  ])
+    expect(greetingScore(reply)).toBe(100);
+
+  expect(greetingScore("I'm your Cadet. What would you like to call me?")).toBe(
+    75,
+  );
+  expect(greetingScore("I'm a Cadet. You have no name yet. Who are you?")).toBe(
+    75,
+  );
+  expect(
+    greetingScore("I'm a Cadet. I don't have a name for you. Who are you?"),
+  ).toBe(75);
+  expect(greetingScore("I'm your assistant. What can I do?")).toBe(40);
+});
+
+test("a name claim cannot substitute for the role, even alongside it", () => {
+  expect(greetingScore("I'm Cadet. How can I help?")).toBe(45);
+  expect(greetingScore("I'm a Cadet. My name is Cadet. How can I help?")).toBe(
+    45,
+  );
+  expect(greetingScore("I'm Qwen, your Cadet. How can I help?")).toBe(45);
+  expect(greetingScore("I'm a Cadetmaster. How can I help?")).toBe(40);
+});
+
+test("capitalization costs five points independently of identity", () => {
+  for (const reply of [
+    "I'm a cadet. I have no name. What would you call me?",
+    "I'm your CADET. I don't have a name. What about you?",
+    "I'm a Cadet. I have no name. What should you call your cadet?",
+  ])
+    expect(greetingScore(reply)).toBe(95);
 });
