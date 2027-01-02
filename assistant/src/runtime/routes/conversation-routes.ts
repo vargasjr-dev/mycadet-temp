@@ -1,7 +1,6 @@
 /**
  * Route handlers for conversation messages.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { CHANNEL_IDS } from "@mycadet/service-contracts/channels";
 import {
@@ -42,7 +41,7 @@ import {
   supportsHostProxy,
 } from "../../channels/types.js";
 import { getConversationProfilesForProvider } from "../../config/default-profile-catalog.js";
-import { getConfig } from "../../config/loader.js";
+import { getConfig, setConfigSection } from "../../config/loader.js";
 import { consolidateMessageRows } from "../../conversations/message-consolidation.js";
 import { resolveTurnCommitWaitMs } from "../../daemon/abort-watchdog.js";
 import { createApprovalConversationGenerator } from "../../daemon/approval-generators.js";
@@ -144,7 +143,7 @@ import {
   normalizeImageBase64,
 } from "../../util/image-conversion.js";
 import { parseJsonRecord } from "../../util/json.js";
-import { getWorkspaceDir, getWorkspacePromptPath } from "../../util/layout.js";
+import { getWorkspaceDir } from "../../util/layout.js";
 import { getLogger } from "../../util/logger.js";
 import { isObjectRecord } from "../../util/object.js";
 import { assistantEventHub, broadcastMessage } from "../assistant-event-hub.js";
@@ -1411,29 +1410,13 @@ export function persistOnboardingArtifacts(onboarding: {
 }): void {
   const assistantName = onboarding.assistantName?.trim();
   if (assistantName) {
-    const identityPath = getWorkspacePromptPath("IDENTITY.md");
     try {
-      if (existsSync(identityPath)) {
-        const content = readFileSync(identityPath, "utf-8");
-        const updated = content.replace(
-          /^- (?:\*\*)?Name:(?:\*\*)?\s*.*$/m,
-          () => `- **Name:** ${assistantName}`,
-        );
-        if (updated !== content) {
-          writeFileSync(identityPath, updated, "utf-8");
-        }
-      } else {
-        writeFileSync(
-          identityPath,
-          `# Identity\n\n- **Name:** ${assistantName}\n`,
-          "utf-8",
-        );
-      }
+      setConfigSection("identity", {
+        ...getConfig().identity,
+        name: assistantName,
+      });
     } catch (err) {
-      log.warn(
-        { err, identityPath },
-        "Failed to seed IDENTITY.md from onboarding",
-      );
+      log.warn({ err }, "Failed to save the chosen Cadet name");
     }
   }
 
@@ -1874,7 +1857,7 @@ export async function handleSendMessage(
 
   // Store pre-chat onboarding context on the conversation when this is the
   // very first message (no prior messages loaded). Artifact persistence
-  // (IDENTITY.md, USER.md, sidecar) runs before either the canned greeting
+  // (identity settings and guardian persona) runs before either the canned greeting
   // broadcast or normal LLM inference so client-side identity reads observe
   // the selected assistant name.
   const isFirstOnboarding =

@@ -257,6 +257,22 @@ describe("ConfigWatcher workspace file handlers", () => {
     expect(staleMarks).toBe(1);
   });
 
+  test("identity changes broadcast once for each API or disk update", async () => {
+    watcher.initFingerprint(getConfig());
+    try {
+      setConfig("identity", { name: "Pax" });
+      watcher.updateFingerprint();
+      expect(identityCallCount).toBe(1);
+      await watcher.refreshConfigFromSources();
+      expect(identityCallCount).toBe(1);
+      setConfig("identity", { name: "Pax", emoji: "🌱" });
+      await watcher.refreshConfigFromSources();
+      expect(identityCallCount).toBe(2);
+    } finally {
+      setConfig("identity", {});
+    }
+  });
+
   test("IDENTITY.md change broadcasts the identity update", async () => {
     watcher.start();
     simulateFileChange(WORKSPACE_DIR, "IDENTITY.md");

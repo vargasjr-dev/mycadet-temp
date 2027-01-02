@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { getIsCloud } from "../../config/env-registry.js";
 import { getDbMigrationReport } from "../../daemon/daemon-readiness.js";
-import { parseIdentityFields } from "../../daemon/handlers/identity.js";
+import { getIdentityFields } from "../../daemon/identity-helpers.js";
 import { getProfilerRuntimeStatus } from "../../daemon/profiler-run-store.js";
 import { getMaxRollbackVersion } from "../../persistence/migrations/run-migrations.js";
 import { migrationSteps } from "../../persistence/steps.js";
@@ -28,7 +28,6 @@ import { resolveHatchedAtReadOnly } from "../../workspace/hatched-date.js";
 import { WORKSPACE_MIGRATIONS } from "../../workspace/migrations/registry.js";
 import { getLastWorkspaceMigrationId } from "../../workspace/migrations/runner.js";
 import { ACTOR_PRINCIPALS } from "../auth/route-policy.js";
-import { NotFoundError } from "./errors.js";
 import type { RouteDefinition } from "./types.js";
 
 interface MemoryInfo {
@@ -245,12 +244,10 @@ export function handleReadyz(): Response {
 
 function getIdentity() {
   const identityPath = getWorkspacePromptPath("IDENTITY.md");
-  if (!existsSync(identityPath)) {
-    throw new NotFoundError("IDENTITY.md not found");
-  }
-
-  const content = readFileSync(identityPath, "utf-8");
-  const fields = parseIdentityFields(content);
+  const content = existsSync(identityPath)
+    ? readFileSync(identityPath, "utf-8")
+    : "";
+  const fields = getIdentityFields(content);
 
   const createdAt = resolveHatchedAtReadOnly(identityPath);
 
@@ -456,7 +453,7 @@ export const ROUTES: RouteDefinition[] = [
     handler: getIdentity,
     summary: "Get assistant identity",
     description:
-      "Returns the assistant's identity fields parsed from IDENTITY.md.",
+      "Returns the assistant's identity from config and IDENTITY.md.",
     tags: ["identity"],
     responseBody: z.object({
       name: z.string(),

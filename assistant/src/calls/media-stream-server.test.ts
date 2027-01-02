@@ -88,8 +88,16 @@ afterEach(() => {
     }
   }
 });
-import { writeFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  test,
+} from "bun:test";
 
 import type { TrustVerdict } from "@mycadet/gateway-client";
 
@@ -286,7 +294,6 @@ function decideAccessRequest(status: "approved" | "denied") {
 
 import { GATEWAY_TUNNEL_LOST_WS_CLOSE_CODE } from "@mycadet/service-contracts/ingress";
 
-import { getWorkspacePromptPath } from "../util/layout.js";
 import { getObjectProperty } from "../util/object.js";
 import type { SetupOutcome, SetupResolved } from "./call-setup-router.js";
 import {
@@ -315,7 +322,8 @@ class MediaStreamCallSession extends Session {
   }
 }
 
-writeFileSync(getWorkspacePromptPath("IDENTITY.md"), "**Name:** Aria\n");
+setConfig("identity", { name: "Aria" });
+afterAll(() => setConfig("identity", {}));
 
 // ---------------------------------------------------------------------------
 // Mock WebSocket factory

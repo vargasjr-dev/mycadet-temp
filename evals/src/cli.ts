@@ -65,7 +65,7 @@ program
       }
       if (
         scenarios.some(({ rubric }) =>
-          rubric?.criteria.some((c) => c.check === "decision"),
+          rubric?.some((c) => c.check === "decision"),
         )
       )
         checkDecisionAuth();

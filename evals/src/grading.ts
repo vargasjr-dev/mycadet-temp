@@ -24,15 +24,12 @@ const checkSchema = z.discriminatedUnion("check", [
   z.strictObject({ ...criterion, check: z.literal("textBeforeTools") }),
 ]);
 
-export const rubricSchema = z.strictObject({
-  version: z.int().positive(),
-  criteria: z
-    .array(checkSchema)
-    .refine(
-      (checks) => checks.reduce((sum, check) => sum + check.points, 0) === 100,
-      "Rubric points must total 100",
-    ),
-});
+export const rubricSchema = z
+  .array(checkSchema)
+  .refine(
+    (checks) => checks.reduce((sum, check) => sum + check.points, 0) === 100,
+    "Rubric points must total 100",
+  );
 type Rubric = z.infer<typeof rubricSchema>;
 
 const eventSchema = z.object({
@@ -73,16 +70,14 @@ export async function gradeReply(
   const text = reply.trim();
   const wordCount = text.split(/\s+/).length;
   const questions: Record<string, string> = {};
-  rubric.criteria.forEach((criterion, index) => {
+  rubric.forEach((criterion, index) => {
     if (criterion.check === "decision")
       questions[`q${index}`] = criterion.description;
   });
   const answers = Object.keys(questions).length
     ? await judge(text, questions)
     : {};
-  function passes(
-    criterion: Exclude<Rubric["criteria"][number], { check: "decision" }>,
-  ) {
+  function passes(criterion: Exclude<Rubric[number], { check: "decision" }>) {
     switch (criterion.check) {
       case "capitalization": {
         const mentions = text
@@ -103,7 +98,7 @@ export async function gradeReply(
         return firstTool === -1 || firstText < firstTool;
     }
   }
-  const checks = rubric.criteria.map((criterion, index) => {
+  const checks = rubric.map((criterion, index) => {
     if (criterion.check === "decision") {
       const probability = answers[`q${index}`].noul;
       return {
@@ -120,7 +115,6 @@ export async function gradeReply(
     0,
   );
   return {
-    version: rubric.version,
     score,
     checks,
     wordCount,

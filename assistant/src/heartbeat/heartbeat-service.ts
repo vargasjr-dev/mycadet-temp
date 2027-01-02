@@ -100,7 +100,11 @@ export function isShallowProfile(): boolean {
       user == null ||
       user.length === 0 ||
       user === GUARDIAN_PERSONA_SCAFFOLD_STRIPPED;
-    return isTemplateContent(identity, "IDENTITY.md") && userIsEmpty;
+    return (
+      !getConfig().identity?.name &&
+      isTemplateContent(identity, "IDENTITY.md") &&
+      userIsEmpty
+    );
   } catch {
     return false;
   }

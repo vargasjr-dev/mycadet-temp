@@ -2,7 +2,6 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import type { AvatarState } from "@mycadet/avatar-manifest";
 
-import { isTemplateContent } from "../prompts/template-detection.js";
 import { getWorkspacePromptPath } from "../util/layout.js";
 import { getLogger } from "../util/logger.js";
 import { safeStringSlice } from "../util/unicode.js";
@@ -89,10 +88,7 @@ function withAvatarSection(content: string, description: string): string {
 
 /**
  * Update the `## Avatar` section in IDENTITY.md with a plain-text description.
- * If the section doesn't exist, appends it. An unmodified template is left
- * alone: template detection gates the bootstrap prompt, the heartbeat's
- * shallow-profile check, and memory's identity context, and the bootstrap
- * turn rewrites the whole file anyway.
+ * Appends the section when the first description arrives.
  */
 export function updateIdentityAvatarSection(description: string): void {
   const identityPath = getWorkspacePromptPath("IDENTITY.md");
@@ -110,10 +106,6 @@ export function updateIdentityAvatarSection(description: string): void {
     content = readFileSync(identityPath, "utf-8");
   } catch (err) {
     log.warn({ err }, "Failed to read IDENTITY.md");
-    return;
-  }
-
-  if (isTemplateContent(content, "IDENTITY.md")) {
     return;
   }
 

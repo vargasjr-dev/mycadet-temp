@@ -429,13 +429,13 @@ describe("avatar-store", () => {
       );
     });
 
-    test("an unmodified IDENTITY.md template is left alone", async () => {
+    test("adds the avatar section to the identity template", async () => {
       const template = readFileSync(IDENTITY_TEMPLATE_PATH, "utf-8");
       writeFileSync(identityPath(), template);
 
       await setImage(RED_PNG, "upload");
 
-      expect(readFileSync(identityPath(), "utf-8")).toBe(template);
+      expect(readFileSync(identityPath(), "utf-8")).toContain("## Avatar");
       expect(publishedOrigins).toEqual([undefined]);
     });
 

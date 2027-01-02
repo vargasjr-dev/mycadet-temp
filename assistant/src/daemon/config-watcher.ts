@@ -46,7 +46,7 @@ import {
 } from "../util/layout.js";
 import { applyModuleLogLevels, getLogger } from "../util/logger.js";
 import { evictConversationsForReload } from "./conversation-store.js";
-import { parseIdentityFields } from "./handlers/identity.js";
+import { getIdentityFields } from "./identity-helpers.js";
 import { reloadMcpServers } from "./mcp-reload-service.js";
 
 const log = getLogger("config-watcher");
@@ -126,16 +126,28 @@ export class ConfigWatcher {
     return JSON.stringify(config);
   }
 
+  private rememberConfig(config: ReturnType<typeof getConfig>): void {
+    const previous = this.lastConfig;
+    this.lastConfig = config;
+    if (
+      previous &&
+      (previous.identity?.name !== config.identity?.name ||
+        previous.identity?.emoji !== config.identity?.emoji)
+    ) {
+      broadcastIdentityChange();
+    }
+  }
+
   /** Initialize the config fingerprint (call after first config load). */
   initFingerprint(config: ReturnType<typeof getConfig>): void {
-    this.lastConfig = config;
+    this.rememberConfig(config);
     this.lastFingerprint = this.configFingerprint(config);
   }
 
   /** Update the fingerprint to match the current config. */
   updateFingerprint(): void {
     const config = getConfig();
-    this.lastConfig = config;
+    this.rememberConfig(config);
     this.lastFingerprint = this.configFingerprint(config);
     this.lastRefreshTime = Date.now();
   }
@@ -164,7 +176,7 @@ export class ConfigWatcher {
     }
     const isFirstInit = this.lastFingerprint === "";
     await initializeProviders();
-    this.lastConfig = config;
+    this.rememberConfig(config);
     this.lastFingerprint = fingerprint;
     return !isFirstInit;
   }
@@ -471,7 +483,7 @@ function broadcastIdentityChange(): void {
     const content = existsSync(identityPath)
       ? readFileSync(identityPath, "utf-8")
       : "";
-    const fields = parseIdentityFields(content);
+    const fields = getIdentityFields(content);
     publishIdentityChanged(fields);
     if (fields.name) {
       syncIdentityNameToPlatform(fields.name);

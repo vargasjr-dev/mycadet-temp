@@ -9,6 +9,7 @@ import {
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { setConfig } from "../__tests__/helpers/set-config.js";
 import { upsertContact } from "../contacts/contact-store.js";
 import {
   ensureManualTokenConnection,
@@ -144,6 +145,7 @@ describe("buildSystemPrompt", () => {
   });
 
   test("renders the unnamed instructions directly from the seeded identity", () => {
+    setConfig("identity", {});
     ensurePromptFiles();
     const result = buildSystemPrompt();
     expect(result).toContain("You are an unnamed Cadet");
@@ -151,27 +153,28 @@ describe("buildSystemPrompt", () => {
   });
 
   test("a supplied name takes precedence over the default identity", () => {
+    setConfig("identity", {});
     ensurePromptFiles();
     const result = buildSystemPrompt({
-      onboardingContext: {
-        tools: [],
-        tasks: [],
-        tone: "warm",
-        assistantName: "Pax",
-      },
+      tools: [],
+      tasks: [],
+      tone: "warm",
+      assistantName: "Pax",
     });
     expect(result).toContain("Chosen assistant name: Pax");
     expect(result).not.toContain("unnamed Cadet");
     expect(result).not.toContain("(not yet chosen)");
 
-    const path = join(TEST_DIR, "IDENTITY.md");
-    writeFileSync(
-      path,
-      readFileSync(path, "utf8").replace("_(not yet chosen)_", "Pax"),
-    );
-    const next = buildSystemPrompt();
-    expect(next).toContain("- **Name:** Pax");
-    expect(next).not.toContain("unnamed Cadet");
+    expect(result).toContain("**Name:** Pax");
+    setConfig("identity", { name: "Sage", emoji: "🌱" });
+    try {
+      const next = buildSystemPrompt({ assistantName: "Pax" });
+      expect(next).toContain("**Name:** Sage");
+      expect(next).toContain("**Emoji:** 🌱");
+      expect(next).not.toContain("unnamed Cadet");
+    } finally {
+      setConfig("identity", {});
+    }
   });
 
   test("trims whitespace from file content", () => {

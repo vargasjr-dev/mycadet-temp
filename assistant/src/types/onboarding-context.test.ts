@@ -80,7 +80,7 @@ describe("pre-chat onboarding contract", () => {
         assistantName: "Nova",
       };
 
-      const result = buildSystemPrompt({ onboardingContext: context });
+      const result = buildSystemPrompt(context);
 
       expect(result).toContain("## First-Run User Context");
       expect(result).toContain(
@@ -110,7 +110,7 @@ describe("pre-chat onboarding contract", () => {
           userName: "Alex",
         };
 
-        const result = buildSystemPrompt({ onboardingContext: context });
+        const result = buildSystemPrompt(context);
 
         expect(result).toContain("## First-Run User Context");
         expect(result).toContain("## Voice");
@@ -127,7 +127,7 @@ describe("pre-chat onboarding contract", () => {
         assistantName: "Kit",
       };
 
-      const result = buildSystemPrompt({ onboardingContext: context });
+      const result = buildSystemPrompt(context);
 
       // Should contain compact markdown lines
       expect(result).toContain("## First-Run User Context");
@@ -152,7 +152,7 @@ describe("pre-chat onboarding contract", () => {
         priorAssistants: ["chatgpt", "claude", "perplexity"],
       };
 
-      const result = buildSystemPrompt({ onboardingContext: context });
+      const result = buildSystemPrompt(context);
 
       expect(result).toContain("## First-Run User Context");
       expect(result).toContain(
@@ -168,7 +168,7 @@ describe("pre-chat onboarding contract", () => {
         userName: "Alex",
       };
 
-      const result = buildSystemPrompt({ onboardingContext: context });
+      const result = buildSystemPrompt(context);
 
       expect(result).toContain("## First-Run User Context");
       expect(result).toContain("- Name: Alex");
@@ -183,7 +183,7 @@ describe("pre-chat onboarding contract", () => {
         tone: "warm",
       };
 
-      const result = buildSystemPrompt({ onboardingContext: context });
+      const result = buildSystemPrompt(context);
 
       expect(result).toContain("## First-Run User Context");
       expect(result).not.toContain("- Name:");
@@ -206,7 +206,7 @@ describe("pre-chat onboarding contract", () => {
         assistantName: "Pax",
       };
 
-      const result = buildSystemPrompt({ onboardingContext: context });
+      const result = buildSystemPrompt(context);
 
       // Heading is present
       expect(result).toContain("## First-Run User Context");
@@ -238,7 +238,7 @@ describe("pre-chat onboarding contract", () => {
       );
 
       const result = buildSystemPrompt({
-        // No onboardingContext — simulates post-onboarding conversation
+        // No onboarding data — simulates post-onboarding conversation
       });
 
       expect(result).toContain("Prefers concise answers. Works in fintech.");
@@ -263,7 +263,7 @@ describe("pre-chat onboarding contract", () => {
       };
 
       const result = buildSystemPrompt({
-        onboardingContext: context,
+        ...context,
       });
 
       expect(result).toContain("# User Persona");

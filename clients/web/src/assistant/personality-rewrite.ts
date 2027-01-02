@@ -38,16 +38,7 @@ export function buildPersonalityMessage(
   const politeUnfiltered = v(PERSONALITY_AXIS_IDS.politeUnfiltered); // 100 = Unfiltered
 
   const who = userName?.trim() || "The user";
-  // The name instruction must be unambiguous: the rewrite conversation's
-  // system prompt may have been snapshotted before the chosen name landed in
-  // IDENTITY.md, so "keep your existing name" alone would read a placeholder
-  // and invite the model to invent one. When the caller knows the name, state
-  // it outright; either way, pin the `- **Name:** …` line format so the
-  // onboarding name-seeder's regex keeps matching on later rewrites.
   const chosenName = assistantName?.trim();
-  const nameInstruction = chosenName
-    ? `Your name is ${chosenName}. Write exactly \`- **Name:** ${chosenName}\` in IDENTITY.md. Do not rename yourself or invent a different name, even if the file currently shows a placeholder or a different name. This changes your personality, not who you are.`
-    : `Keep your existing name exactly as it is. This changes your personality, not who you are. Do not rename yourself, and if your name is already set, carry it through verbatim (don't treat it as a placeholder to fill). Whatever the name ends up being, keep it on IDENTITY.md's \`- **Name:** …\` line.`;
   return `<system-message>
 ${who} wants to customize your personality.
 This is what they want you to be:
@@ -61,14 +52,7 @@ Seriousness (0 - 100): ${playfulSerious}
 Politeness (0 - 100): ${100 - politeUnfiltered}
 Unfiltered Rawness/Crassness (0 - 100): ${politeUnfiltered}
 
-Rewrite your own identity files (IDENTITY.md and SOUL.md) to reflect your new personality. Write in the first person using a matching voice and style. Do not touch users/guardian.md or anything else under users/: that is your user's profile (their name, work, preferences), not your identity.
-
-Overwrite each file completely with file_write: write the whole file fresh in one pass. This is a from-scratch rewrite, not an edit. Do not append to what's already there, do not patch individual lines, and leave none of the current default wording behind. Fill in every IDENTITY.md placeholder (the _(not yet chosen)_ / _(not yet established)_ fields).
-
-IDENTITY.md must keep a line reading exactly \`- **Personality:** <one short sentence>\` with a single sentence summarizing this new personality in your own voice. UI surfaces parse that exact line format to display your personality, so do not omit or reformat it.
-
-${nameInstruction}
-
-Each rewritten file must still be complete: SOUL.md keeps everything you operate by (how you use memory, your boundaries, your compliance stance) re-expressed in your new voice rather than dropped. When you finish, both files should read top-to-bottom as this new personality, with nothing left in the generic default voice.
+Rewrite SOUL.md in the first person using the new voice. Preserve your operating instructions, memory use, boundaries and compliance stance. ${chosenName ? `Your name is ${chosenName}. ` : ""}Keep your name and emoji unchanged.
+Update only the \`- **Personality:**\` line in IDENTITY.md with a one-sentence summary for the app. Add it if absent. Preserve all template tags and other content. Leave users/ untouched.
 </system-message>`;
 }

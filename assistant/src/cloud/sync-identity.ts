@@ -1,7 +1,7 @@
 /**
  * Sync assistant identity fields to the cloud Assistant record.
  *
- * When IDENTITY.md changes on disk the daemon broadcasts an
+ * When the configured identity changes on disk the daemon broadcasts an
  * `identity_changed` event to connected clients. This module hooks into that
  * same change signal and PATCHes the cloud `Assistant` record through the
  * shared platform PATCH queue so the name stays in sync: rapid changes
@@ -9,10 +9,7 @@
  * same platform destination.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-
-import { parseIdentityFields } from "../daemon/handlers/identity.js";
-import { getWorkspacePromptPath } from "../util/layout.js";
+import { getAssistantName } from "../daemon/identity-helpers.js";
 import { getLogger } from "../util/logger.js";
 import { createCloudPatchQueue } from "./cloud-patch-queue.js";
 
@@ -38,20 +35,13 @@ export function syncIdentityNameToPlatform(name: string): void {
 }
 
 /**
- * Read the workspace IDENTITY.md and best-effort sync the assistant name to
+ * Read the workspace config and best-effort sync the assistant name to
  * the cloud record. Called once at daemon startup; later edits are picked
- * up by the config watcher's IDENTITY.md change reaction.
+ * up by the config watcher's config.json change reaction.
  */
 export function syncWorkspaceIdentityToPlatform(): void {
   try {
-    const identityPath = getWorkspacePromptPath("IDENTITY.md");
-    const content = existsSync(identityPath)
-      ? readFileSync(identityPath, "utf-8")
-      : "";
-    const fields = parseIdentityFields(content);
-    if (fields.name) {
-      syncIdentityNameToPlatform(fields.name);
-    }
+    syncIdentityNameToPlatform(getAssistantName() ?? "");
   } catch (err) {
     log.error({ err }, "Failed to sync identity to platform at startup");
   }

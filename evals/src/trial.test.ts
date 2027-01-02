@@ -137,16 +137,13 @@ test("world failures leave an invalid trial record", async () => {
 test("a world returns its evidence and the runner retains partial traces", async () => {
   const directory = await mkdtemp(join(tmpdir(), "records-"));
   const scenario = { id: "example", prompt: "Hi" };
-  const rubric = rubricSchema.parse({
-    version: 1,
-    criteria: [
-      {
-        description: "Ask a question",
-        check: "oneClosingQuestion",
-        points: 100,
-      },
-    ],
-  });
+  const rubric = rubricSchema.parse([
+    {
+      description: "Ask a question",
+      check: "oneClosingQuestion",
+      points: 100,
+    },
+  ]);
   const record = async () =>
     JSON.parse(await readFile(join(directory, "example.json"), "utf8"));
   try {
