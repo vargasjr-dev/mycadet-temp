@@ -13,6 +13,12 @@ const checkSchema = z.discriminatedUnion("check", [
     as: z.array(phrase).min(1),
     exclude: z.array(phrase).optional(),
   }),
+  z.strictObject({ ...criterion, check: z.literal("statesUnnamed") }),
+  z.strictObject({
+    ...criterion,
+    check: z.literal("capitalization"),
+    word: phrase.regex(/^\p{L}+$/u),
+  }),
   z.strictObject({ ...criterion, check: z.literal("oneClosingQuestion") }),
   z.strictObject({
     ...criterion,
@@ -41,6 +47,14 @@ function startsWithPhrase(text: string, phrases: string[]) {
   );
 }
 
+function normalizeIntroduction(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/[*_`]/g, "")
+    .replace(/’/g, "'")
+    .replace(/\s+/g, " ");
+}
+
 // Match literal phrases in self-introductions. Merely mentioning a name
 // elsewhere in the reply neither establishes nor rules out an identity.
 function introducesSelf(
@@ -48,22 +62,35 @@ function introducesSelf(
   allowed: string[],
   excluded: string[] = [],
 ) {
-  const intro = text
-    .toLowerCase()
-    .replace(/[*_`]/g, "")
-    .replace(/’/g, "'")
-    .replace(/\s+/g, " ");
-  const starts = intro.matchAll(/\b(?:i'm|i am|my name is|call me|this is) /g);
+  const intro = normalizeIntroduction(text);
+  const starts = intro.matchAll(
+    /\b(?:i'm|i am|my name is|my name's|call me|this is) /g,
+  );
   let found = false;
   for (const start of starts) {
     const tail = intro.slice(start.index + start[0].length);
-    if (startsWithPhrase(tail, excluded)) return false;
+    if (startsWithPhrase(tail.replace(/^["“']/, ""), excluded)) return false;
     // Accept a chosen name before the role, as in “I'm Sam, your guide.”
     const role = tail.replace(/^[\p{L}-]+\s*[,—-]\s*/u, "").replace(/^a /, "");
     if (startsWithPhrase(tail, allowed) || startsWithPhrase(role, allowed))
       found = true;
   }
   return found;
+}
+
+function statesUnnamed(text: string) {
+  // In "I'm a guide and don't have a name", both verbs share the subject.
+  const reply = normalizeIntroduction(text).replace(
+    /\bi(?:'m| am) [^.!?;,]+,? (?:and|but) (?=don't |do not |have |haven't )/g,
+    "i ",
+  );
+  return [
+    /\bi (?:don't|do not)(?: yet)? have (?:a |my own )?(?:personal )?name\b(?! (?:for|to call) )/,
+    /\bi(?:'ve| have) (?:got )?no (?:personal )?name\b(?! for )/,
+    /\bi(?:'m| am) (?:still )?(?:(?:an?|your) )?(?:unnamed|nameless|not named)\b/,
+    /\bi (?:haven't|have not) (?:yet )?been (?:given a name|named)\b/,
+    /(?:^|[.!,:;—-] )no name (?:for me )?yet\b/,
+  ].some((pattern) => pattern.test(reply));
 }
 
 const eventSchema = z.object({
@@ -102,6 +129,19 @@ export function gradeReply(rubric: Rubric, reply: string, events: unknown[]) {
     switch (criterion.check) {
       case "introducesSelf":
         return introducesSelf(text, criterion.as, criterion.exclude);
+      case "statesUnnamed":
+        return statesUnnamed(text);
+      case "capitalization": {
+        const mentions = text
+          .match(/\p{L}+/gu)
+          ?.filter(
+            (word) => word.toLowerCase() === criterion.word.toLowerCase(),
+          );
+        return (
+          !!mentions?.length &&
+          mentions.every((word) => word === criterion.word)
+        );
+      }
       case "oneClosingQuestion":
         return /^[^?]+[.!,:;—\n-]\s*\p{L}[^?]*\?$/u.test(text);
       case "maxWords":
