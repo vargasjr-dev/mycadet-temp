@@ -15,7 +15,7 @@ import { stripCommentLines } from "../util/strip-comment-lines.js";
 import { SYSTEM_PROMPT_CACHE_BOUNDARY } from "./cache-boundary.js";
 import { resolveDelegateIndependentTasks } from "./delegation-gate.js";
 import { resolveGuardianPersona, resolveUserSlug } from "./persona-resolver.js";
-import { renderWorkspaceSections } from "./sections.js";
+import { interpolateVariables, renderWorkspaceSections } from "./sections.js";
 import { isTemplateContent } from "./template-detection.js";
 
 const log = getLogger("system-prompt");
@@ -206,9 +206,7 @@ export function buildSystemPrompt(options?: BuildSystemPromptOptions): string {
   // no explicit normalization needed; `...options` is enough.
   const ctx = {
     ...options,
-    hasAssistantName: Boolean(
-      options?.onboardingContext?.assistantName?.trim() || getAssistantName(),
-    ),
+    ...identityFlags(options?.onboardingContext),
     hasNoClient,
     // The delegation section's gate, or the rendered state a replaying wake
     // carries from its source (see `resolveDelegateIndependentTasks`).
@@ -261,6 +259,28 @@ export function readPromptFile(path: string): string | null {
   }
 }
 
+function identityFlags(onboarding?: OnboardingContext) {
+  const hasSavedName = Boolean(getAssistantName());
+  return {
+    hasSavedName,
+    hasAssistantName:
+      hasSavedName || Boolean(onboarding?.assistantName?.trim()),
+  };
+}
+
+// Out-of-turn callers read workspace files without the section renderer.
+// Keep the default greeting out of memory and notification prompts.
+export function readCorePrompt(file: (typeof PROMPT_FILES)[number]) {
+  const content = readPromptFile(getWorkspacePromptPath(file));
+  if (!content || file === "SOUL.md") {
+    return content;
+  }
+  if (isTemplateContent(content, file)) {
+    return null;
+  }
+  return interpolateVariables(content, identityFlags());
+}
+
 /**
  * Reads the core identity/personality prompt files (SOUL.md, IDENTITY.md)
  * and concatenates whichever exist, plus the guardian's user persona when
@@ -276,14 +296,8 @@ export function readPromptFile(path: string): string | null {
 export function buildCoreIdentityContext(): string | null {
   const parts: string[] = [];
   for (const file of PROMPT_FILES) {
-    const content = readPromptFile(getWorkspacePromptPath(file));
+    const content = readCorePrompt(file);
     if (!content) {
-      continue;
-    }
-    // SOUL.md is always included — it provides personality defaults even
-    // before onboarding completes.  Only skip IDENTITY.md when it is still
-    // an unmodified template (matching buildSystemPrompt).
-    if (file !== "SOUL.md" && isTemplateContent(content, file)) {
       continue;
     }
     parts.push(content);

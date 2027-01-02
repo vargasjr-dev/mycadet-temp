@@ -162,9 +162,13 @@ describe("buildSystemPrompt", () => {
     });
     expect(result).toContain("Chosen assistant name: Pax");
     expect(result).not.toContain("unnamed Cadet");
+    expect(result).not.toContain("(not yet chosen)");
 
     const path = join(TEST_DIR, "IDENTITY.md");
-    writeFileSync(path, readFileSync(path, "utf8").replace("_(unset)_", "Pax"));
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace("_(not yet chosen)_", "Pax"),
+    );
     const next = buildSystemPrompt();
     expect(next).toContain("- **Name:** Pax");
     expect(next).not.toContain("unnamed Cadet");
