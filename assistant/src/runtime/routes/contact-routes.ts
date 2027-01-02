@@ -8,7 +8,6 @@
  * they don't shadow more-specific sub-paths like contacts/invites.
  */
 
-import type { InviteWire } from "@mycadet/gateway-client";
 import {
   INVITES_IPC_METHODS,
   RedeemInviteByTokenRequestSchema,
@@ -25,7 +24,6 @@ import {
 import { z } from "zod";
 
 import {
-  createInvite,
   listInvites,
   redeemInviteByToken,
   redeemInviteByVoiceCode,
@@ -43,17 +41,9 @@ import { ipcCallPersistent } from "../../ipc/gateway-client.js";
 import { rethrowGatewayIpcFailure } from "../../ipc/gateway-ipc-errors.js";
 import { resolveGuardianName } from "../../prompts/user-reference.js";
 import { getLogger } from "../../util/logger.js";
-import {
-  nullableStringParam,
-  numberParam,
-  stringParam,
-} from "../../util/wire-params.js";
+import { nullableStringParam, stringParam } from "../../util/wire-params.js";
 import { ACTOR_PRINCIPALS, GATEWAY_PRINCIPALS } from "../auth/route-policy.js";
-import {
-  composeInvitePresentation,
-  resolveInviteGuardianName,
-  triggerInviteCall,
-} from "../invite-service.js";
+import { triggerInviteCall } from "../invite-service.js";
 import { BadRequestError, NotFoundError } from "./errors.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 
@@ -443,11 +433,7 @@ export async function handleGetContact(contactId: string) {
 // Invite handlers (transport-agnostic)
 // ---------------------------------------------------------------------------
 
-// The gateway owns the canonical invite lifecycle: mint, list, revoke, and
-// redemption. These handlers relay via the typed `channels/gateway-invites`
-// client (schema-validated responses); the daemon then layers the
-// presentation fields (share link, LLM guardian instruction, channel handle)
-// onto the gateway's one-time create payload.
+// Invite creation is available only through authenticated Gateway HTTP.
 
 export async function handleListInvites({
   queryParams = {},
@@ -461,42 +447,6 @@ export async function handleListInvites({
   } catch (err) {
     rethrowGatewayIpcFailure(err);
   }
-}
-
-export async function handleCreateInvite({ body = {} }: RouteHandlerArgs) {
-  const contactId = stringParam(body.contactId) ?? "";
-  const sourceChannel = stringParam(body.sourceChannel);
-  // The guardian display label on voice invites is daemon-resolved and passed
-  // through to the gateway, which stores it and never interprets it.
-  const guardianName =
-    sourceChannel === "phone" ? resolveInviteGuardianName() : undefined;
-  let result: { invite: InviteWire; rawToken?: string };
-  try {
-    result = await createInvite({
-      contactId,
-      sourceChannel,
-      note: stringParam(body.note),
-      maxUses: numberParam(body.maxUses),
-      expiresInMs: numberParam(body.expiresInMs),
-      expectedExternalUserId: stringParam(body.expectedExternalUserId),
-      ...(guardianName ? { guardianName } : {}),
-      ...(typeof body.sourceConversationId === "string"
-        ? { sourceConversationId: body.sourceConversationId }
-        : {}),
-    });
-  } catch (err) {
-    rethrowGatewayIpcFailure(err);
-  }
-  const invite = await composeInvitePresentation({
-    contactId,
-    invite: result.invite,
-    rawToken: result.rawToken,
-  });
-  return {
-    ok: true,
-    invite,
-    ...(result.rawToken ? { rawToken: result.rawToken } : {}),
-  };
 }
 
 export async function handleRevokeInvite({
@@ -692,52 +642,6 @@ export const ROUTES: RouteDefinition[] = [
       ok: z.boolean(),
       invites: z.array(z.unknown()).describe("Invite objects"),
     }),
-  },
-  {
-    operationId: INVITES_IPC_METHODS.create,
-    endpoint: "contacts/invites",
-    method: "POST",
-    policy: {
-      requiredScopes: ["settings.write"],
-      allowedPrincipalTypes: ACTOR_PRINCIPALS,
-    },
-    handler: handleCreateInvite,
-    responseStatus: "201",
-    summary: "Create an invite",
-    description:
-      'Create a new invite. Supports voice invites when sourceChannel is "phone".',
-    tags: ["contacts"],
-    requestBody: z.object({
-      contactId: z.string().describe("Contact to invite"),
-      sourceChannel: z
-        .string()
-        .describe("Source channel (e.g. phone)")
-        .optional(),
-      note: z.string().describe("Optional note").optional(),
-      maxUses: z.number().describe("Max redemptions").optional(),
-      expiresInMs: z.number().describe("Expiry duration in ms").optional(),
-      expectedExternalUserId: z
-        .string()
-        .describe("Expected user ID (E.164 for phone)")
-        .optional(),
-      sourceConversationId: z
-        .string()
-        .describe("Conversation the invite was created from (opaque)")
-        .optional(),
-    }),
-    responseBody: z.object({
-      ok: z.boolean(),
-      invite: z.object({}).passthrough().describe("Created invite"),
-      rawToken: z
-        .string()
-        .optional()
-        .describe("One-time raw invite token (returned at creation only)"),
-    }),
-    additionalResponses: {
-      "400": {
-        description: "Invalid invite parameters",
-      },
-    },
   },
   {
     // Relays to the gateway `invites_redeem` IPC: the gateway redemption

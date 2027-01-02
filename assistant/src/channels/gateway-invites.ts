@@ -1,13 +1,8 @@
 /**
  * Gateway-backed invite client.
  *
- * Typed async wrappers over the gateway's invite IPC routes
- * (`gateway/src/ipc/invite-handlers.ts`). The gateway owns the canonical
- * invite lifecycle — mint, list, revoke, redemption — against
- * `ingress_invites`; the daemon relays its CLI/HTTP invite surfaces here and
- * layers presentation fields on afterwards. Responses are validated against
- * the shared contract schemas in `@mycadet/gateway-client` — the same
- * schemas the gateway routes are pinned to.
+ * The Assistant relays list, revoke and redeem operations to Gateway.
+ * Creation is exclusive to authenticated Gateway HTTP.
  *
  * Error posture (fail-closed — there is no local fallback): every wrapper
  * THROWS on transport failure or a malformed response. An `IpcCallError`
@@ -19,7 +14,6 @@
  */
 
 import {
-  CreateInviteIpcResponseSchema,
   INVITES_IPC_METHODS,
   type InvitesIpcMethod,
   type InviteWire,
@@ -68,36 +62,6 @@ export async function listInvites(
     ListInvitesIpcResponseSchema,
   );
   return response.invites;
-}
-
-/**
- * Create-invite params. Field validation is gateway-owned
- * (`gateway/src/http/routes/invite-validation.ts`) — invalid input surfaces
- * as a relayed 400.
- */
-export interface CreateInviteParams {
-  contactId: string;
-  sourceChannel?: string;
-  note?: string;
-  maxUses?: number;
-  expiresInMs?: number;
-  expectedExternalUserId?: string;
-  guardianName?: string;
-  sourceConversationId?: string;
-}
-
-/**
- * Mint an invite. Returns the gateway's one-time payload — row fields plus
- * the plaintext secrets (`rawToken` for link invites), never fetchable later.
- */
-export async function createInvite(
-  params: CreateInviteParams,
-): Promise<{ invite: InviteWire; rawToken?: string }> {
-  return callGateway(
-    INVITES_IPC_METHODS.create,
-    { ...params },
-    CreateInviteIpcResponseSchema,
-  );
 }
 
 /** Revoke an invite (idempotent for already-terminal invites). */

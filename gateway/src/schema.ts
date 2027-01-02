@@ -2070,7 +2070,7 @@ export function buildSchema(): Record<string, unknown> {
         post: {
           summary: "Create contacts invite",
           description:
-            "Authenticated gateway endpoint that creates a contacts invite via the assistant runtime.",
+            "Creates a contact invite in Gateway. Requires settings.write. Save the returned token or code at creation time.",
           operationId: "contactsInvitesPost",
           security: [{ BearerAuth: [] }],
           requestBody: {
@@ -2082,14 +2082,18 @@ export function buildSchema(): Record<string, unknown> {
             },
           },
           responses: {
-            "200": { description: "Contacts invite created" },
-            "400": { description: "Invalid request payload" },
-            "401": {
-              description: "Unauthorized — missing or invalid bearer token",
+            "201": {
+              description: "Contact invite created with one-time credentials",
             },
-            "503": { description: "Bearer token not configured" },
-            "502": { description: "Failed to reach assistant runtime" },
-            "504": { description: "Assistant runtime request timed out" },
+            "400": { description: "Invalid request payload" },
+            "401": { description: "Missing or invalid bearer token" },
+            "403": { description: "Missing settings.write scope" },
+            "404": { description: "Contact not found" },
+            "409": { description: "Contact cannot accept a shared invite" },
+            "429": { description: "Rate limit exceeded" },
+            "500": { description: "Gateway could not store the invite" },
+            "502": { description: "Shared invite registration failed" },
+            "503": { description: "Invite registration unavailable" },
           },
         },
       },

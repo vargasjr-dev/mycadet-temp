@@ -49,7 +49,6 @@ export const CALL_SITE_DEFAULTS: Partial<
     thinking: { enabled: false },
     disableCache: true,
   },
-  inviteInstructionGenerator: { effort: "low", thinking: { enabled: false } },
   skillCategoryInference: { effort: "low", thinking: { enabled: false } },
   workflowLeaf: { effort: "low", thinking: { enabled: false } },
 };

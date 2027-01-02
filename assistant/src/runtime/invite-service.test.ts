@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
 
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-import { setConfig } from "../__tests__/helpers/set-config.js";
 import { useGatewayRequests } from "../__tests__/requests-mock.js";
 
 const inviteErrorResponseSchema = z.looseObject({
@@ -22,30 +21,12 @@ import { IpcCallError } from "@mycadet/gateway-client/ipc-client";
 
 const gateway = useGatewayRequests();
 
-import {
-  invalidateConfigCache,
-  loadRawConfig,
-  saveRawConfig,
-} from "../config/loader.js";
-import { upsertContact } from "../contacts/contact-store.js";
 import { getSqlite } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
-import {
-  composeInvitePresentation,
-  triggerInviteCall,
-} from "./invite-service.js";
+import { triggerInviteCall } from "./invite-service.js";
 import { handleRedeemInvite as _handleRedeemInvite } from "./routes/contact-routes.js";
 import { RouteError } from "./routes/errors.js";
 
-/**
- * Invite create/list/revoke/redeem are gateway-native (the daemon route
- * handlers relay; the gateway engine is exercised in
- * gateway/src/__tests__/invite-redemption-engine*.test.ts and the gateway
- * handlers in contacts-control-plane-proxy.test.ts +
- * ipc-invite-routes.test.ts). What stays daemon-local — the redeem relay
- * dispatch, the outbound call trigger, and the presentation composition
- * layered onto the gateway's create payload — is exercised here.
- */
 function fakeResponse(body: unknown, status = 200) {
   return { status, json: async () => body };
 }
@@ -76,33 +57,6 @@ async function handleTriggerInviteCall(params: {
 }
 
 await initializeDb();
-
-// Pin the `inviteInstructionGenerator` call site to a connectionless profile.
-// The call site's catalog default (`cost-optimized`) carries the cloud
-// `cadet` provider_connection, which does not exist in this test workspace's
-// DB — resolution would throw instead of degrading. A profile with no
-// provider_connection resolves to "no provider available", so instruction
-// generation falls back to the deterministic copy these tests assert.
-{
-  const raw = loadRawConfig();
-  const llm = jsonObjectSchema.parse(raw.llm ?? {});
-  llm.profiles = {
-    ...jsonObjectSchema.parse(llm.profiles ?? {}),
-    "test-local": { provider: "anthropic", model: "claude-opus-4-7" },
-  };
-  llm.callSites = {
-    ...jsonObjectSchema.parse(llm.callSites ?? {}),
-    inviteInstructionGenerator: { profile: "test-local" },
-  };
-  raw.llm = llm;
-  saveRawConfig(raw);
-  invalidateConfigCache();
-}
-
-/** Create a throwaway contact and return its ID, for use as the invite's contactId. */
-function createTargetContact(displayName = "Test Contact"): string {
-  return upsertContact({ displayName }).id;
-}
 
 function resetTables() {
   getSqlite().run("DELETE FROM contact_channels");
@@ -279,92 +233,6 @@ describe("invite redeem relay routes", () => {
     expect(body.error).toContain("callerExternalUserId");
     // Rejected before any gateway round-trip.
     expect(gateway.callCount("invites_redeem")).toBe(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Presentation composition (daemon-owned layer over the gateway mint payload)
-// ---------------------------------------------------------------------------
-
-describe("composeInvitePresentation", () => {
-  beforeEach(resetTables);
-
-  test("voice invites get a guardianInstruction with the contact's first name", async () => {
-    const contactId = createTargetContact("Carolina Example");
-
-    const invite = await composeInvitePresentation({
-      contactId,
-      invite: {
-        id: "inv-voice-1",
-        sourceChannel: "phone",
-        voiceCode: "123456",
-        voiceCodeDigits: 6,
-      },
-    });
-
-    expect(invite.guardianInstruction).toBe(
-      "Carolina will need this code when they answer. Share it with them first.",
-    );
-    // Voice invites never gain a share payload (no raw token exists).
-    expect(invite.share).toBeUndefined();
-  });
-
-  test("voice invites fall back to the generic instruction when no contact name resolves", async () => {
-    const invite = await composeInvitePresentation({
-      contactId: "missing-contact",
-      invite: { id: "inv-voice-2", sourceChannel: "phone" },
-    });
-
-    expect(invite.guardianInstruction).toBe(
-      "Share this code with them — they'll need it when they answer the call.",
-    );
-  });
-
-  test("telegram invites gain share URL + guardianInstruction when bot username is configured", async () => {
-    setConfig("telegram", { botUsername: "test_invite_bot" });
-
-    try {
-      const rawToken = "raw-token-abc";
-      const invite = await composeInvitePresentation({
-        contactId: createTargetContact("Alice"),
-        invite: {
-          id: "inv-tg-1",
-          sourceChannel: "telegram",
-          token: rawToken,
-          inviteCode: "654321",
-        },
-        rawToken,
-      });
-
-      const share = jsonObjectSchema.parse(invite.share);
-      expect(share).toBeDefined();
-      expect(share.url).toBe(
-        `https://t.me/test_invite_bot?start=iv_${rawToken}`,
-      );
-      expect(typeof share.displayText).toBe("string");
-      expect(typeof invite.guardianInstruction).toBe("string");
-      expect(
-        z.string().parse(invite.guardianInstruction).length,
-      ).toBeGreaterThan(0);
-      // One-time secrets from the gateway payload pass through untouched.
-      expect(invite.token).toBe(rawToken);
-      expect(invite.inviteCode).toBe("654321");
-    } finally {
-      setConfig("telegram", {});
-    }
-  });
-
-  test("non-voice payloads without an inviteCode pass through unchanged", async () => {
-    const payload = {
-      id: "inv-x",
-      sourceChannel: "telegram",
-      status: "active",
-    };
-    const invite = await composeInvitePresentation({
-      contactId: createTargetContact(),
-      invite: payload,
-    });
-    expect(invite).toEqual(payload);
   });
 });
 

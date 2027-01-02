@@ -19,6 +19,19 @@ let calls: IpcCall[] = [];
 const { runAssistantCommand, runAssistantCommandFull } =
   await import("../__tests__/run-assistant-command.js");
 
+test("contacts invites exposes list, revoke and redeem only", async () => {
+  const { buildCliProgramTree } = await import("../program.js");
+  const contacts = buildCliProgramTree().commands.find(
+    (cmd) => cmd.name() === "contacts",
+  );
+  const invites = contacts?.commands.find((cmd) => cmd.name() === "invites");
+  expect(invites?.commands.map((cmd) => cmd.name()).sort()).toEqual([
+    "list",
+    "redeem",
+    "revoke",
+  ]);
+});
+
 describe("address forms", () => {
   const boundChannel = {
     ok: true,

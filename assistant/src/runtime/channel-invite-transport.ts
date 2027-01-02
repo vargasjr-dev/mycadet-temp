@@ -8,8 +8,7 @@
  * channel.
  *
  * All methods are optional — the adapter layer is intentionally thin.
- * Redemption is gateway-native (gateway/src/verification/invite-redemption.ts)
- * and invite instruction generation lives in `invite-instruction-generator.ts`.
+ * Gateway owns invite redemption.
  */
 
 import { ChannelId } from "@mycadet/service-contracts/channels";

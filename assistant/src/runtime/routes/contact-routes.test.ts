@@ -21,7 +21,6 @@ import { z } from "zod";
 import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
 import { withoutGateway } from "../../__tests__/helpers/missing-gateway.js";
-import { setConfig } from "../../__tests__/helpers/set-config.js";
 import { useTwilioCalls } from "../../__tests__/helpers/twilio-calls.js";
 import { mockHttp } from "../../__tests__/requests-mock.js";
 import { useGatewayRequests } from "../../__tests__/requests-mock.js";
@@ -113,7 +112,6 @@ const {
   handleMergeContactsRoute,
   handleUpdateContactChannelRoute,
   handleListInvites,
-  handleCreateInvite,
   handleRevokeInvite,
   handleTriggerInviteCall,
   handleListContacts,
@@ -1169,7 +1167,6 @@ describe("invite relay routes", () => {
   const sessions = useTwilioCalls();
   afterEach(() => {
     relayReadsActive = false;
-    setConfig("telegram", {});
   });
   beforeEach(() => {
     ipcResult = {};
@@ -1177,6 +1174,18 @@ describe("invite relay routes", () => {
 
     relayReadsActive = true;
     setPersona("- Preferred name/reference: Guardian Name\n");
+  });
+
+  test("does not register invite creation for Assistant HTTP or IPC", () => {
+    expect(ROUTES).not.toContainEqual(
+      expect.objectContaining({
+        method: "POST",
+        endpoint: "contacts/invites",
+      }),
+    );
+    expect(ROUTES.map((route) => route.operationId)).not.toContain(
+      "invites_create",
+    );
   });
 
   describe("handleListInvites", () => {
@@ -1208,136 +1217,6 @@ describe("invite relay routes", () => {
       expect(contactRequests()).toEqual([
         { method: "invites_list", params: {} },
       ]);
-    });
-  });
-
-  describe("handleCreateInvite", () => {
-    test("relays invites_create with mapped body and returns invite + rawToken", async () => {
-      ipcResult = {
-        invite: {
-          id: "i9",
-          sourceChannel: "telegram",
-          status: "active",
-          token: "tok-9",
-        },
-        rawToken: "tok-9",
-      };
-      const result = await handleCreateInvite({
-        body: {
-          contactId: "c1",
-          sourceChannel: "telegram",
-          note: "hi",
-          maxUses: 2,
-        },
-      });
-
-      expect(contactRequests()).toEqual([
-        {
-          method: "invites_create",
-          params: {
-            contactId: "c1",
-            sourceChannel: "telegram",
-            note: "hi",
-            maxUses: 2,
-            expiresInMs: undefined,
-            expectedExternalUserId: undefined,
-          },
-          // The gateway mint is a fast native DB write; the LLM presentation
-          // step runs daemon-side after the relay, so the default timeout fits.
-        },
-      ]);
-      expect(result).toEqual({
-        ok: true,
-        invite: {
-          id: "i9",
-          sourceChannel: "telegram",
-          status: "active",
-          token: "tok-9",
-        },
-        rawToken: "tok-9",
-      });
-    });
-
-    test("builds the Telegram share link from the gateway token", async () => {
-      setConfig("telegram", { botUsername: "example_bot" });
-      ipcResult = {
-        invite: {
-          id: "i9",
-          sourceChannel: "telegram",
-          status: "active",
-          token: "tok-9",
-          inviteCode: "654321",
-        },
-        rawToken: "tok-9",
-      };
-      const result = await handleCreateInvite({
-        body: { contactId: "c1", sourceChannel: "telegram" },
-      });
-      expect(result).toMatchObject({
-        ok: true,
-        invite: {
-          id: "i9",
-          sourceChannel: "telegram",
-          status: "active",
-          token: "tok-9",
-          inviteCode: "654321",
-          share: { url: "https://t.me/example_bot?start=iv_tok-9" },
-          guardianInstruction: expect.any(String),
-        },
-        rawToken: "tok-9",
-      });
-    });
-    test("omits rawToken when the gateway returns none", async () => {
-      upsertContact({ id: "c1", displayName: "Local Contact", channels: [] });
-      ipcResult = {
-        invite: { id: "i9", sourceChannel: "phone", status: "active" },
-      };
-      const result = await handleCreateInvite({
-        body: { contactId: "c1", sourceChannel: "phone" },
-      });
-
-      expect(result).toEqual({
-        ok: true,
-        invite: {
-          id: "i9",
-          sourceChannel: "phone",
-          status: "active",
-          guardianInstruction: expect.stringContaining("Local"),
-        },
-      });
-    });
-
-    test("supplies guardianName (voice) and sourceConversationId passthrough", async () => {
-      ipcResult = {
-        invite: { id: "iv", sourceChannel: "phone", status: "active" },
-      };
-      await handleCreateInvite({
-        body: {
-          contactId: "c1",
-          sourceChannel: "phone",
-          expectedExternalUserId: "+15551234567",
-          sourceConversationId: "conv-1",
-        },
-      });
-
-      expect(contactRequests()[0].params).toMatchObject({
-        contactId: "c1",
-        sourceChannel: "phone",
-        expectedExternalUserId: "+15551234567",
-        guardianName: "Guardian Name",
-        sourceConversationId: "conv-1",
-      });
-    });
-
-    test("omits guardianName for non-voice creates", async () => {
-      ipcResult = {
-        invite: { id: "i9", sourceChannel: "telegram", status: "active" },
-      };
-      await handleCreateInvite({
-        body: { contactId: "c1", sourceChannel: "telegram" },
-      });
-
-      expect("guardianName" in (contactRequests()[0].params ?? {})).toBe(false);
     });
   });
 
