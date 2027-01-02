@@ -1,10 +1,7 @@
 /**
  * Pure, side-effect-free validation helpers for invite request bodies.
  *
- * These mirror the daemon's invite request shapes
- * (`assistant/src/runtime/routes/contact-routes.ts`, operations
- * `invites_create` / `invites_redeem`) so the gateway HTTP handlers and IPC
- * callers share a single source of validation truth.
+ * Creation is HTTP-only. HTTP and IPC share redemption validation.
  *
  * No DB, no IPC, no logging — just parse/validate. Keep it that way so any
  * caller (handler or test) can use these directly.
@@ -43,7 +40,7 @@ export const positiveNumber = z
   .number()
   .refine((n) => Number.isFinite(n) && n > 0, "must be a positive number");
 
-export const createInviteSchema = z.object({
+const createInviteSchema = z.object({
   contactId: z.string().trim().min(1, "contactId is required"),
   sourceChannel: z.string().trim().min(1, "sourceChannel is required"),
   note: z.string().optional(),

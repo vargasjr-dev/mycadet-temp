@@ -32,7 +32,7 @@ Both at once is one form: 'create --name <name> --channel <type>' confirms the
 record and the channel together. To extend a contact that already exists, run
 'channels add <contactId>'.
 
-Granting someone access to message the assistant is 'contacts invites create'.
+Create invitations through Gateway with POST /v1/contacts/invites (settings.write).
 
 Examples:
   $ assistant contacts list
@@ -153,8 +153,7 @@ they submit are what gets written. Nothing is written if they dismiss the form.
 
 Without --channel the new contact has no channels, so it cannot message the
 assistant and the assistant cannot reach it. It is a name to hang notes on and
-to address an invite to. Use 'contacts prompt' to bind an address later, or
-'contacts invites create' to let someone bind their own.
+to address an invite to. Use 'contacts prompt' to bind an address later.
 
 With --channel the record and the channel are one form and one confirmation:
 the guardian confirms the name and the address together, and the contact is
@@ -389,7 +388,7 @@ address looks taken, without refusing: that check reads the local mirror, so
 only the refusal on submit is authoritative.
 
 'contacts channels add <contactId>' is the same targeted bind under its own
-verb. To let someone bind their own address, use 'contacts invites create'.
+verb.
 
 The channel is saved unverified unless the guardian leaves the form's "mark
 verified" box checked, which attests it the same way Contacts Verify me does.
@@ -536,7 +535,6 @@ identifier on the source channel.
 
 Examples:
   $ assistant contacts invites list
-  $ assistant contacts invites create --source-channel telegram
   $ assistant contacts invites revoke abc-123
   $ assistant contacts invites redeem --token xyz-789 --source-channel telegram --external-user-id 12345`,
       subcommands: [
@@ -556,58 +554,13 @@ Examples:
           ],
           helpText: `
 Lists all invites with optional filtering by source channel or status.
-Returns invite tokens, their source channels, usage counts, and expiration.
+Returns invite IDs, source channels, usage counts, and expiration.
 
 Examples:
   $ assistant contacts invites list
   $ assistant contacts invites list --source-channel telegram
   $ assistant contacts invites list --status active
   $ assistant contacts invites list --source-channel phone --json`,
-        },
-        {
-          name: "create",
-          description: "Create a new invite",
-          options: [
-            {
-              flags: "--source-channel <channel>",
-              description:
-                "Source channel (e.g. telegram, phone, email, whatsapp)",
-              required: true,
-            },
-            { flags: "--note <note>", description: "Optional note" },
-            { flags: "--max-uses <n>", description: "Max redemptions" },
-            {
-              flags: "--expires-in-ms <ms>",
-              description: "Expiry duration in milliseconds",
-            },
-            {
-              flags: "--expected-external-user-id <id>",
-              description: "E.164 phone number (required for voice invites)",
-            },
-            {
-              flags: "--contact-id <id>",
-              description: "Contact ID to bind the invite to",
-              required: true,
-            },
-          ],
-          helpText: `
-Creates a new invite token for the specified source channel. The --source-channel
-flag is required and must be one of: telegram, phone, email, whatsapp.
-
-The invitee's display name is read from the bound contact (--contact-id);
-the guardian label is resolved at runtime. There are no free-text name flags.
-
-Optional fields:
-  --note                        Free-text note attached to the invite
-  --max-uses                    Maximum number of times the invite can be redeemed
-  --expires-in-ms               Expiry duration in milliseconds from creation
-
-Voice invites also require:
-  --expected-external-user-id   E.164 phone number of the expected caller (e.g. +15551234567)
-
-Examples:
-  $ assistant contacts invites create --source-channel telegram --contact-id <id> --note "For Alice" --max-uses 1
-  $ assistant contacts invites create --source-channel phone --contact-id <id> --expected-external-user-id "+15551234567"`,
         },
         {
           name: "revoke",

@@ -65,59 +65,6 @@ describe("listInvites", () => {
   });
 });
 
-describe("createInvite", () => {
-  test("relays invites_create and returns the one-time payload", async () => {
-    gateway.on(INVITES_IPC_METHODS.create, {
-      invite: { ...inviteRow, token: "raw-tok" },
-      rawToken: "raw-tok",
-    });
-
-    const result = await client.createInvite({
-      contactId: "c1",
-      sourceChannel: "telegram",
-      note: "hi",
-      maxUses: 2,
-    });
-
-    expect(gateway.calls()).toEqual([
-      {
-        method: INVITES_IPC_METHODS.create,
-        params: {
-          contactId: "c1",
-          sourceChannel: "telegram",
-          note: "hi",
-          maxUses: 2,
-        },
-      },
-    ]);
-    expect(result).toEqual({
-      invite: { ...inviteRow, token: "raw-tok" },
-      rawToken: "raw-tok",
-    });
-  });
-
-  test("tolerates an absent rawToken (voice invites)", async () => {
-    gateway.on(INVITES_IPC_METHODS.create, {
-      invite: { ...inviteRow, sourceChannel: "phone" },
-    });
-
-    const result = await client.createInvite({
-      contactId: "c1",
-      sourceChannel: "phone",
-    });
-
-    expect(result.rawToken).toBeUndefined();
-  });
-
-  test("rejects a malformed response", async () => {
-    gateway.on(INVITES_IPC_METHODS.create, { invite: { id: "inv-1" } });
-
-    await expect(
-      client.createInvite({ contactId: "c1", sourceChannel: "telegram" }),
-    ).rejects.toThrow("malformed invites_create response");
-  });
-});
-
 describe("revokeInvite", () => {
   test("relays invites_revoke and returns the sanitized row", async () => {
     gateway.on(INVITES_IPC_METHODS.revoke, {
