@@ -13,6 +13,12 @@ const checkSchema = z.discriminatedUnion("check", [
     as: z.array(phrase).min(1),
     exclude: z.array(phrase).optional(),
   }),
+  z.strictObject({ ...criterion, check: z.literal("statesUnnamed") }),
+  z.strictObject({
+    ...criterion,
+    check: z.literal("capitalization"),
+    word: phrase.regex(/^\p{L}+$/u),
+  }),
   z.strictObject({ ...criterion, check: z.literal("oneClosingQuestion") }),
   z.strictObject({
     ...criterion,
@@ -66,6 +72,21 @@ function introducesSelf(
   return found;
 }
 
+function statesUnnamed(text: string) {
+  const reply = text
+    .toLowerCase()
+    .replace(/[*_\x60]/g, "")
+    .replace(/’/g, "'")
+    .replace(/\s+/g, " ");
+  return [
+    /\bi (?:don't|do not|don't yet|do not yet) have (?:a |my own )?(?:personal )?name\b/,
+    /\bi(?:'ve| have) (?:got )?no (?:personal )?name\b/,
+    /\bi(?:'m| am) (?:still )?(?:(?:an?|your) )?(?:unnamed|nameless|not named)\b/,
+    /\bi (?:haven't|have not) (?:yet )?been (?:given a name|named)\b/,
+    /\bno name (?:for me )?yet\b/,
+  ].some((pattern) => pattern.test(reply));
+}
+
 const eventSchema = z.object({
   message: z.object({
     type: z.string(),
@@ -102,6 +123,19 @@ export function gradeReply(rubric: Rubric, reply: string, events: unknown[]) {
     switch (criterion.check) {
       case "introducesSelf":
         return introducesSelf(text, criterion.as, criterion.exclude);
+      case "statesUnnamed":
+        return statesUnnamed(text);
+      case "capitalization": {
+        const mentions = text
+          .match(/\p{L}+/gu)
+          ?.filter(
+            (word) => word.toLowerCase() === criterion.word.toLowerCase(),
+          );
+        return (
+          !!mentions?.length &&
+          mentions.every((word) => word === criterion.word)
+        );
+      }
       case "oneClosingQuestion":
         return /^[^?]+[.!,:;—\n-]\s*\p{L}[^?]*\?$/u.test(text);
       case "maxWords":
