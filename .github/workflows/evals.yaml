@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   evals:
@@ -51,6 +52,7 @@ jobs:
         id: trial
         timeout-minutes: 55
         env:
+          BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID: ${{ vars.BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID }}
           PROFILE: ${{ inputs.profile }}
           FILTER: ${{ inputs.filter }}
         run: |

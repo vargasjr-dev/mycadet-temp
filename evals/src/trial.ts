@@ -32,7 +32,7 @@ export async function runTrial(
   directory: string,
   profile: CadetProfile = qwen,
 ) {
-  let grade: ReturnType<typeof gradeReply> | undefined;
+  let grade: Awaited<ReturnType<typeof gradeReply>> | undefined;
   let evidence: Evidence = { events: [] };
   return withTrial(async () => {
     const metadata = {
@@ -54,7 +54,7 @@ export async function runTrial(
       );
       if (rubric) {
         progress("Grading reply");
-        grade = gradeReply(rubric, reply, evidence.events);
+        grade = await gradeReply(rubric, reply, evidence.events);
       }
       return { reply, grade };
     } catch (error) {
@@ -240,7 +240,8 @@ async function runCadet(
       {
         ...options,
         stdio: ["ignore", "pipe", "pipe"],
-        timeout: 600_000,
+        // Cold CPU-only Ollama replies can exceed ten minutes on GitHub runners.
+        timeout: profile.provider === "ollama" ? 900_000 : 600_000,
       },
     );
     let stderr = "";

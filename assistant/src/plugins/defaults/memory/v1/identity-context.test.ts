@@ -67,6 +67,15 @@ describe("memory identity-context parity", () => {
     expect(output).toBe("# Soul\n\nWarm, direct, curious.");
   });
 
+  test("named identities omit the default greeting and template tags", () => {
+    const template = readFileSync(join(templatesDir, "IDENTITY.md"), "utf8");
+    writeFileSync(identityPath, template.replace("_(not yet chosen)_", "Pax"));
+    const output = expectParity();
+    expect(output).toContain("- **Name:** Pax");
+    expect(output).not.toContain("unnamed Cadet");
+    expect(output).not.toContain("{{");
+  });
+
   test("SOUL.md is included even when it matches its shipped template", () => {
     const soulTemplatePath = join(templatesDir, "SOUL.md");
     if (!existsSync(soulTemplatePath)) {

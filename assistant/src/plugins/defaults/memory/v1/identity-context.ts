@@ -1,7 +1,5 @@
 import { resolveGuardianPersona } from "../../../../prompts/persona-resolver.js";
-import { readPromptFile } from "../../../../prompts/system-prompt.js";
-import { isTemplateContent } from "../../../../prompts/template-detection.js";
-import { getWorkspacePromptPath } from "../../../../util/layout.js";
+import { readCorePrompt } from "../../../../prompts/system-prompt.js";
 
 const IDENTITY_PROMPT_FILES = ["IDENTITY.md", "SOUL.md"] as const;
 
@@ -19,14 +17,8 @@ const IDENTITY_PROMPT_FILES = ["IDENTITY.md", "SOUL.md"] as const;
 export function buildIdentityContext(): string | null {
   const parts: string[] = [];
   for (const file of IDENTITY_PROMPT_FILES) {
-    const content = readPromptFile(getWorkspacePromptPath(file));
+    const content = readCorePrompt(file);
     if (!content) {
-      continue;
-    }
-    // SOUL.md always counts — it provides personality defaults even before
-    // onboarding completes. Only skip IDENTITY.md while it is still an
-    // unmodified template.
-    if (file !== "SOUL.md" && isTemplateContent(content, file)) {
       continue;
     }
     parts.push(content);

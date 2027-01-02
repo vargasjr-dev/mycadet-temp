@@ -154,7 +154,7 @@ function resolveSection(
     // Workspace override skips the bundled transform: when the user has
     // written their own `prompts/system/<id>.md` they've taken full
     // control of the body shape, and re-running the bundled transform
-    // (e.g. unmodified-template detection on IDENTITY.md) would
+    // (e.g. inserting the list of connected services) would
     // misclassify their override.  The same applies to cache-breakpoint
     // placement: the override's frontmatter is the sole source of truth,
     // so an override without `cache_breakpoint` clears a bundled
@@ -291,7 +291,10 @@ const IDENT_REGEX = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
  * typo on a `{{key}}` substitution surfaces at the warn log rather than
  * inlining the string `"undefined"`).
  */
-function interpolateVariables(body: string, ctx: SectionRenderContext): string {
+export function interpolateVariables(
+  body: string,
+  ctx: SectionRenderContext,
+): string {
   // Collapse standalone tag lines so multiline section templates render
   // without phantom blank lines from the layout markers.
   const collapsed = body.replace(STANDALONE_TAG_LINE, "$1");

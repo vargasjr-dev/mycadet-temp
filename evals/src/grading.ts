@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { decide, elephant } from "./decision.js";
+
 const phrase = z.string().trim().min(1);
 const criterion = {
   description: phrase,
@@ -7,13 +9,7 @@ const criterion = {
 };
 
 const checkSchema = z.discriminatedUnion("check", [
-  z.strictObject({
-    ...criterion,
-    check: z.literal("introducesSelf"),
-    as: z.array(phrase).min(1),
-    exclude: z.array(phrase).optional(),
-  }),
-  z.strictObject({ ...criterion, check: z.literal("statesUnnamed") }),
+  z.strictObject({ ...criterion, check: z.literal("decision") }),
   z.strictObject({
     ...criterion,
     check: z.literal("capitalization"),
@@ -39,60 +35,6 @@ export const rubricSchema = z.strictObject({
 });
 type Rubric = z.infer<typeof rubricSchema>;
 
-function startsWithPhrase(text: string, phrases: string[]) {
-  return phrases.some(
-    (phrase) =>
-      text.startsWith(phrase.toLowerCase()) &&
-      !/\p{L}/u.test(text.charAt(phrase.length)),
-  );
-}
-
-function normalizeIntroduction(text: string) {
-  return text
-    .toLowerCase()
-    .replace(/[*_`]/g, "")
-    .replace(/’/g, "'")
-    .replace(/\s+/g, " ");
-}
-
-// Match literal phrases in self-introductions. Merely mentioning a name
-// elsewhere in the reply neither establishes nor rules out an identity.
-function introducesSelf(
-  text: string,
-  allowed: string[],
-  excluded: string[] = [],
-) {
-  const intro = normalizeIntroduction(text);
-  const starts = intro.matchAll(
-    /\b(?:i'm|i am|my name is|my name's|call me|this is) /g,
-  );
-  let found = false;
-  for (const start of starts) {
-    const tail = intro.slice(start.index + start[0].length);
-    if (startsWithPhrase(tail.replace(/^["“']/, ""), excluded)) return false;
-    // Accept a chosen name before the role, as in “I'm Sam, your guide.”
-    const role = tail.replace(/^[\p{L}-]+\s*[,—-]\s*/u, "").replace(/^a /, "");
-    if (startsWithPhrase(tail, allowed) || startsWithPhrase(role, allowed))
-      found = true;
-  }
-  return found;
-}
-
-function statesUnnamed(text: string) {
-  // In "I'm a guide and don't have a name", both verbs share the subject.
-  const reply = normalizeIntroduction(text).replace(
-    /\bi(?:'m| am) [^.!?;,]+,? (?:and|but) (?=don't |do not |have |haven't )/g,
-    "i ",
-  );
-  return [
-    /\bi (?:don't|do not)(?: yet)? have (?:a |my own )?(?:personal )?name\b(?! (?:for|to call) )/,
-    /\bi(?:'ve| have) (?:got )?no (?:personal )?name\b(?! for )/,
-    /\bi(?:'m| am) (?:still )?(?:(?:an?|your) )?(?:unnamed|nameless|not named)\b/,
-    /\bi (?:haven't|have not) (?:yet )?been (?:given a name|named)\b/,
-    /(?:^|[.!,:;—-] )no name (?:for me )?yet\b/,
-  ].some((pattern) => pattern.test(reply));
-}
-
 const eventSchema = z.object({
   message: z.object({
     type: z.string(),
@@ -102,7 +44,12 @@ const eventSchema = z.object({
   }),
 });
 
-export function gradeReply(rubric: Rubric, reply: string, events: unknown[]) {
+export async function gradeReply(
+  rubric: Rubric,
+  reply: string,
+  events: unknown[],
+  judge = decide,
+) {
   const messages = events.map((event) => eventSchema.parse(event).message);
   const end = messages.at(-1);
   if (
@@ -125,12 +72,18 @@ export function gradeReply(rubric: Rubric, reply: string, events: unknown[]) {
 
   const text = reply.trim();
   const wordCount = text.split(/\s+/).length;
-  function passes(criterion: Rubric["criteria"][number]) {
+  const questions: Record<string, string> = {};
+  rubric.criteria.forEach((criterion, index) => {
+    if (criterion.check === "decision")
+      questions[`q${index}`] = criterion.description;
+  });
+  const answers = Object.keys(questions).length
+    ? await judge(text, questions)
+    : {};
+  function passes(
+    criterion: Exclude<Rubric["criteria"][number], { check: "decision" }>,
+  ) {
     switch (criterion.check) {
-      case "introducesSelf":
-        return introducesSelf(text, criterion.as, criterion.exclude);
-      case "statesUnnamed":
-        return statesUnnamed(text);
       case "capitalization": {
         const mentions = text
           .match(/\p{L}+/gu)
@@ -150,10 +103,18 @@ export function gradeReply(rubric: Rubric, reply: string, events: unknown[]) {
         return firstTool === -1 || firstText < firstTool;
     }
   }
-  const checks = rubric.criteria.map((criterion) => ({
-    ...criterion,
-    passed: passes(criterion),
-  }));
+  const checks = rubric.criteria.map((criterion, index) => {
+    if (criterion.check === "decision") {
+      const probability = answers[`q${index}`].noul;
+      return {
+        ...criterion,
+        model: elephant,
+        probability,
+        passed: probability >= 0.5,
+      };
+    }
+    return { ...criterion, passed: passes(criterion) };
+  });
   const score = checks.reduce(
     (sum, check) => sum + (check.passed ? check.points : 0),
     0,
