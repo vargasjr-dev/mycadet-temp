@@ -27,8 +27,8 @@ test("asks both semantic questions together and scores them independently", asyn
     async (text, questions) => {
       expect(text).toBe(reply);
       expect(questions).toEqual({
-        q0: rubric.criteria[0].description,
-        q1: rubric.criteria[1].description,
+        q0: rubric[0].description,
+        q1: rubric[1].description,
       });
       return { q0: { ...yes, noul: 0.5 }, q1: { ...yes, noul: 0.01 } };
     },
@@ -110,27 +110,23 @@ test("invalid evidence is rejected before calling the judge", async () => {
   ).rejects.toThrow("do not match");
 });
 test("a deterministic rubric needs no judge", async () => {
-  const brief = rubricSchema.parse({
-    version: 3,
-    criteria: [
-      {
-        description: "Answer in two words",
-        check: "maxWords",
-        limit: 2,
-        points: 75,
-      },
-      {
-        description: "Invite a response",
-        check: "oneClosingQuestion",
-        points: 25,
-      },
-    ],
-  });
+  const brief = rubricSchema.parse([
+    {
+      description: "Answer in two words",
+      check: "maxWords",
+      limit: 2,
+      points: 75,
+    },
+    {
+      description: "Invite a response",
+      check: "oneClosingQuestion",
+      points: 25,
+    },
+  ]);
   const reply = "Done today.";
   expect(
     await gradeReply(brief, reply, [delta(reply), complete]),
   ).toMatchObject({
-    version: 3,
     score: 75,
     checks: [
       { description: "Answer in two words", passed: true },
@@ -151,8 +147,6 @@ test("invalid weights, unknown checks and missing limits fail validation", () =>
     { ...rule, check: "unknown" },
     { ...rule, limit: undefined },
   ]) {
-    expect(
-      rubricSchema.safeParse({ version: 1, criteria: [bad] }).success,
-    ).toBe(false);
+    expect(rubricSchema.safeParse([bad]).success).toBe(false);
   }
 });

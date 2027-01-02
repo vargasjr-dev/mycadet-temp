@@ -12,7 +12,6 @@ test("the job summary shows the exchange and checks even at zero points", () => 
     status: "completed",
     reply: "Hi!\n\n# Heading\r\n<img src='external'>",
     grade: {
-      version: 1,
       wordCount: 5,
       score: 0,
       firstText: 0,

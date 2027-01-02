@@ -3,7 +3,6 @@ import { formatGrade, formatConversation } from "./report.js";
 
 test("a single result explains a partial score and the observed word count", () => {
   const output = formatGrade("example", {
-    version: 1,
     score: 30,
     wordCount: 12,
     firstText: 0,
