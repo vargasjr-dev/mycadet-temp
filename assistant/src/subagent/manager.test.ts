@@ -1364,7 +1364,11 @@ function captureChild(id: string, provider: unknown, systemPrompt: string) {
 class FakeConversation {
   private readonly capturedState: CapturedConversationState;
 
-  constructor(_id: string, provider: unknown, systemPrompt: string) {
+  constructor(
+    readonly conversationId: string,
+    provider: unknown,
+    systemPrompt: string,
+  ) {
     capturedProvider = provider;
     this.capturedState = {
       systemPrompt,
@@ -1884,8 +1888,8 @@ describe("scheduled subagent turns", () => {
       capturedRunAgentLoopOptions.length = 0;
       holdRunAgentLoop = true;
 
+      const manager = new SubagentManager(captureChild);
       try {
-        const manager = new SubagentManager(captureChild);
         const subagentId = await manager.spawn(
           {
             parentConversationId: "parent-cron-3",
@@ -1912,6 +1916,7 @@ describe("scheduled subagent turns", () => {
           "cron-run-message",
         );
       } finally {
+        manager.disposeAllForAllParents({ keepRecords: true });
         holdRunAgentLoop = false;
       }
     });
@@ -1922,8 +1927,8 @@ describe("scheduled subagent turns", () => {
         capturedQueuedOptions.length = 0;
         holdRunAgentLoop = true;
         queueFollowup = true;
+        const manager = new SubagentManager(captureChild);
         try {
-          const manager = new SubagentManager(captureChild);
           const subagentId = await manager.spawn(
             {
               parentConversationId: "parent-cron-queued",
@@ -1943,6 +1948,7 @@ describe("scheduled subagent turns", () => {
           ]);
           expect(capturedRunAgentLoopOptions).toHaveLength(1);
         } finally {
+          manager.disposeAllForAllParents({ keepRecords: true });
           holdRunAgentLoop = false;
           queueFollowup = false;
         }
@@ -1953,8 +1959,8 @@ describe("scheduled subagent turns", () => {
       capturedRunAgentLoopOptions.length = 0;
       holdRunAgentLoop = true;
 
+      const manager = new SubagentManager(captureChild);
       try {
-        const manager = new SubagentManager(captureChild);
         const subagentId = await manager.spawn(
           {
             parentConversationId: "parent-cron-4",
@@ -1974,6 +1980,7 @@ describe("scheduled subagent turns", () => {
         expect(capturedRunAgentLoopOptions).toHaveLength(2);
         expect("cronRunId" in capturedRunAgentLoopOptions[1]!).toBe(false);
       } finally {
+        manager.disposeAllForAllParents({ keepRecords: true });
         holdRunAgentLoop = false;
       }
     });
@@ -3177,7 +3184,7 @@ describe("Synchronous and budget-limited subagent runs", () => {
     private resolveAbort?: () => void;
 
     constructor(
-      _id: string,
+      readonly conversationId: string,
       _provider: unknown,
       _systemPrompt: string,
       sendToClient: (msg: AssistantEvent) => void,

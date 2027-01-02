@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 
 import {
   createMockProvider,
@@ -52,22 +60,24 @@ await initializeDb();
 // config through a connection row. Both are seeded for real so the store takes
 // the same path it takes in the daemon; only the provider the connection
 // resolves to is scripted.
-setConfig("llm", {
-  profiles: {
-    test: {
-      provider: "anthropic",
-      provider_connection: "test-conn",
-      model: "claude-opus-4-6",
+beforeEach(() => {
+  setConfig("llm", {
+    profiles: {
+      test: {
+        provider: "anthropic",
+        provider_connection: "test-conn",
+        model: "claude-opus-4-6",
+      },
     },
-  },
-  activeProfile: "test",
-});
-setConfig("memory", { enabled: false, v2: { enabled: false } });
+    activeProfile: "test",
+  });
+  setConfig("memory", { enabled: false, v2: { enabled: false } });
 
-createConnection(getDb(), {
-  name: "test-conn",
-  provider: "anthropic",
-  auth: { type: "api_key", credential: "credential/test/api_key" },
+  createConnection(getDb(), {
+    name: "test-conn",
+    provider: "anthropic",
+    auth: { type: "api_key", credential: "credential/test/api_key" },
+  });
 });
 
 const broadcasts: AssistantEvent[] = [];
@@ -125,6 +135,7 @@ function holdTheTurnOpen(): void {
 afterEach(() => {
   releaseGate?.();
   onProviderSend = undefined;
+  clearAllActiveConversations();
 });
 
 const providerCalls: { tools?: { name: string }[] }[] = [];
@@ -159,16 +170,22 @@ function watchTurnPresence(seen: boolean[], conversationId?: string): void {
 const provider: Provider = {
   name: "scripted",
   async sendMessage(messages, options): Promise<ProviderResponse> {
-    providerCalls.push({ tools: options?.tools });
-    onProviderSend?.();
-    await gate;
+    // Title generation can use the same connection after the turn has ended.
+    // Only the main agent owns the presence flag and the turn gate.
+    if (options?.config?.callSite === "mainAgent") {
+      providerCalls.push({ tools: options.tools });
+      onProviderSend?.();
+      await gate;
+    }
     return scriptedProvider.sendMessage(messages, options);
   },
 };
 
-spyOn(providerRegistry, "resolveProviderFromConnection").mockResolvedValue(
-  provider,
-);
+const providerSpy = spyOn(
+  providerRegistry,
+  "resolveProviderFromConnection",
+).mockResolvedValue(provider);
+afterAll(() => providerSpy.mockRestore());
 
 const { runConversationTurn } = await import("./conversation-turn.js");
 const { PluginTurnNotAdmittedError } =
@@ -208,10 +225,6 @@ function metadataOf(
 }
 
 function resetDb(): void {
-  // In-memory conversations outlive the rows they were hydrated from, and a
-  // reused id would otherwise hand the next test a Conversation whose
-  // `conversations` row this wipe just deleted.
-  clearAllActiveConversations();
   const db = getDb();
   db.run("DELETE FROM messages");
   db.run("DELETE FROM external_conversation_bindings");

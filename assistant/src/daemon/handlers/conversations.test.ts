@@ -11,6 +11,7 @@ import {
 
 import { useGuardianRequests } from "../../__tests__/guardian-gateway-sim.js";
 import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import {
   asConversation,
   mockMessageQueue,
@@ -26,7 +27,6 @@ import type {
   QueueDrainReason,
 } from "../conversation-queue-manager.js";
 import {
-  clearConversations,
   deleteConversation,
   setConversation,
 } from "../conversation-registry.js";
@@ -58,11 +58,11 @@ await initializeDb();
 const gatewaySim = useGuardianRequests();
 
 describe("handleConfirmationResponse guardian status sync", () => {
+  const residents = useConversationRegistry();
   const resolveMock = spyOn(pendingInteractions, "resolvePendingInteraction");
   afterAll(() => resolveMock.mockRestore());
   beforeEach(() => resolveMock.mockClear());
   beforeEach(() => {
-    clearConversations();
     gatewaySim.reset();
   });
 
@@ -72,7 +72,7 @@ describe("handleConfirmationResponse guardian status sync", () => {
         requestId === "req-confirm-allow",
       handleConfirmationResponse: mock((..._args: unknown[]) => {}),
     };
-    setConversation("conv-1", asConversation(conversationObj));
+    residents.register("conv-1", conversationObj);
 
     const msg: ConfirmationResponse = {
       type: "confirmation_response",
