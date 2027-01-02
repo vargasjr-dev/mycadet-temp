@@ -79,7 +79,11 @@ function introducesSelf(
 }
 
 function statesUnnamed(text: string) {
-  const reply = normalizeIntroduction(text);
+  // In "I'm a guide and don't have a name", both verbs share the subject.
+  const reply = normalizeIntroduction(text).replace(
+    /\bi(?:'m| am) [^.!?;,]+,? (?:and|but) (?=don't |do not |have |haven't )/g,
+    "i ",
+  );
   return [
     /\bi (?:don't|do not)(?: yet)? have (?:a |my own )?(?:personal )?name\b(?! (?:for|to call) )/,
     /\bi(?:'ve| have) (?:got )?no (?:personal )?name\b(?! for )/,
