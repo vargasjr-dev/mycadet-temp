@@ -7,15 +7,11 @@
  *  - Is idempotent across successive edits (subsequent edits keep updating).
  *  - Treats missing-target edits as a silent no-op (no throw, no row change).
  */
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, jest, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-// Accelerated clocks: the retry loop's 2s production pacing fires as soon as
-// the current await yields, keeping the same attempt sequence and outcomes
-// without the wall-clock burn.
-import { installFastTimers } from "../../../__tests__/fast-timers.js";
 import { jsonObjectSchema } from "../../../__tests__/helpers/json-object-schema.js";
 import { readSlackMetadata } from "../../../messaging/providers/slack/message-metadata.js";
 import { readProviderMetadata } from "../../../messaging/read-provider-metadata.js";
@@ -29,10 +25,27 @@ import {
 } from "../../../persistence/delivery-crud.js";
 import { messages } from "../../../persistence/schema/conversations.js";
 import { memoryJobs } from "../../../persistence/schema/memory-core.js";
-import { handleEditIntercept } from "./edit-intercept.js";
-installFastTimers();
+import {
+  type EditInterceptParams,
+  handleEditIntercept,
+} from "./edit-intercept.js";
 
 await initializeDb();
+
+async function editMissingTarget(params: EditInterceptParams) {
+  jest.useFakeTimers();
+  try {
+    const result = handleEditIntercept(params);
+    // Each lookup schedules its next retry after the previous sleep resolves.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      jest.advanceTimersByTime(2_000);
+      await Promise.resolve();
+    }
+    return await result;
+  } finally {
+    jest.useRealTimers();
+  }
+}
 
 function resetTables(): void {
   const db = getDb();
@@ -224,8 +237,6 @@ describe("Slack edit propagation", () => {
     expect(neutral!.editedAt!).toBeGreaterThanOrEqual(t0);
   });
 
-  // Times out on the default budget: an unresolvable target pays the full
-  // `EDIT_LOOKUP_RETRIES` window before it is dropped.
   test("an edit of a message the assistant never stored creates no conversation", async () => {
     // Keying a conversation off the edit's own address made every edit of an
     // unseen message mint one, permanently titled with the loading placeholder.
@@ -240,7 +251,7 @@ describe("Slack edit propagation", () => {
         >(`SELECT COUNT(*) AS n FROM ${table}`)
         .get()!.n;
 
-    const resp = await handleEditIntercept({
+    const resp = await editMissingTarget({
       sourceChannel: "slack",
       conversationExternalId: "C0NEVERSEEN",
       externalMessageId: nextEditEventId(),
@@ -254,7 +265,7 @@ describe("Slack edit propagation", () => {
     expect(countRows("conversations")).toBe(0);
     expect(countRows("channel_inbound_events")).toBe(0);
     expect(countRows("messages")).toBe(0);
-  }, 30_000);
+  });
 
   test("an edit records against the edited message's conversation, not a new one", async () => {
     const seeded = await seedSlackMessage({
@@ -503,7 +514,7 @@ describe("Slack edit propagation", () => {
     });
     const beforeUnknown = readMessageRow(seeded.messageId);
 
-    const resp = await handleEditIntercept({
+    const resp = await editMissingTarget({
       sourceChannel: "slack",
       conversationExternalId: seeded.conversationExternalId,
       // sourceMessageId points at a ts that was never stored.
@@ -520,5 +531,5 @@ describe("Slack edit propagation", () => {
     const afterUnknown = readMessageRow(seeded.messageId);
     expect(afterUnknown.content).toBe(beforeUnknown.content);
     expect(afterUnknown.metadata).toBe(beforeUnknown.metadata);
-  }, 30_000);
+  });
 });
