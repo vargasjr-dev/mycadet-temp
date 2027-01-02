@@ -1,4 +1,4 @@
-import { type DrizzleDb,getSqliteFrom } from "../db-connection.js";
+import { type DrizzleDb, getSqliteFrom } from "../db-connection.js";
 
 // Older records only have the permission decision. Leave their result unknown.
 export function migrateToolResultError(database: DrizzleDb): void {

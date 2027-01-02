@@ -17,7 +17,7 @@ export interface ToolActivityFilter {
 
 const PAGE_SIZE = 50;
 
-export function toolActivityQueryOptions(
+function toolActivityQueryOptions(
   assistantId: string,
   filter: ToolActivityFilter,
 ) {
