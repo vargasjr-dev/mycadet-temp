@@ -102,14 +102,9 @@ export function isInviteCodeRedemptionEnabled(channelType: string): boolean {
  * relay routes deliberately reuse the same strings as their HTTP/CLI
  * operationIds (unlike sessions, where the daemon surface owns distinct
  * `channel_verification_sessions_*` names).
- *
- * Deliberately NOT here: `invites_compose_presentation` and
- * `invites_trigger_call` are daemon-SERVED invite routes the gateway calls
- * (reverse direction), not gateway invite methods.
  */
 export const INVITES_IPC_METHODS = {
   list: "invites_list",
-  create: "invites_create",
   revoke: "invites_revoke",
   redeem: "invites_redeem",
   getActiveVoiceInvite: "get_active_voice_invite",
@@ -246,13 +241,8 @@ export type ActiveVoiceInvite = z.infer<typeof ActiveVoiceInviteSchema>;
 // ---------------------------------------------------------------------------
 
 /**
- * Sanitized gateway invite payload as carried on the daemon ↔ gateway wire
- * (list/revoke rows, the one-time create payload, and the token-redeem row).
- * Only the stable identity/lifecycle fields are pinned; everything else
- * passes through — the create payload carries conditional one-time plaintext
- * secrets and the daemon layers presentation fields on afterwards, so the
- * wire shape is deliberately open. Never carries `inviteCodeHash` /
- * `tokenHash` / `voiceCodeHash` (see the gateway's sanitizeInviteRow).
+ * Sanitized list, revoke and redemption payloads. Only Gateway HTTP
+ * creation returns the one-time plaintext credentials.
  */
 export const InviteWireSchema = z
   .object({
@@ -271,19 +261,6 @@ export const ListInvitesIpcResponseSchema = z.object({
 
 export type ListInvitesIpcResponse = z.infer<
   typeof ListInvitesIpcResponseSchema
->;
-
-/**
- * Response for gateway IPC `invites_create` — the one-time minted payload.
- * `rawToken` (link invites only) is never fetchable again.
- */
-export const CreateInviteIpcResponseSchema = z.object({
-  invite: InviteWireSchema,
-  rawToken: z.string().optional(),
-});
-
-export type CreateInviteIpcResponse = z.infer<
-  typeof CreateInviteIpcResponseSchema
 >;
 
 /** Response for gateway IPC `invites_revoke` (idempotent; sanitized row). */

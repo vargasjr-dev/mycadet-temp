@@ -245,12 +245,6 @@ const CATALOG_RECORD: CatalogRecord = {
     description: "Analyzes the user's communication style for personalization.",
     domain: "skills",
   },
-  inviteInstructionGenerator: {
-    id: "inviteInstructionGenerator",
-    displayName: "Invite Instruction Generator",
-    description: "Generates setup instructions for new skill invites.",
-    domain: "skills",
-  },
   skillCategoryInference: {
     id: "skillCategoryInference",
     displayName: "Skill Category Inference",

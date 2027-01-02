@@ -64,7 +64,6 @@ import { CONVERSATION_SYNC_IPC_METHODS } from "./routes/conversation-sync-ipc-ro
 import { dbProxyParamsSchema, handleDbProxy } from "./routes/db-proxy.js";
 import { EVENTS_IPC_METHODS } from "./routes/events-ipc-routes.js";
 import { GUARDIAN_LABEL_IPC_METHODS } from "./routes/guardian-label-ipc-routes.js";
-import { INVITE_IPC_METHODS } from "./routes/invite-ipc-routes.js";
 import { routeDefinitionsToIpcMethods } from "./routes/route-adapter.js";
 import { SUBAGENT_IPC_METHODS } from "./routes/subagent-ipc-routes.js";
 import { ensureSocketPathFree } from "./socket-cleanup.js";
@@ -217,7 +216,6 @@ export class AssistantIpcServer {
     // never in ROUTES.
     for (const methodMap of [
       SUBAGENT_IPC_METHODS,
-      INVITE_IPC_METHODS,
       CHANNEL_REPLY_IPC_METHODS,
       CONTACTS_INFO_IPC_METHODS,
       CONTACTS_MIRROR_IPC_METHODS,

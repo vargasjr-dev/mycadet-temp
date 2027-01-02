@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  afterAll,
   afterEach,
   beforeEach,
   describe,
@@ -13,17 +14,19 @@ import {
 
 import { eq } from "drizzle-orm";
 
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { requireTextBlock } from "../__tests__/helpers/require-text-block.js";
 import { getConversationDirName } from "../persistence/conversation-directories.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
 import { conversations } from "../persistence/schema/conversations.js";
 import { resetPluginRegistryAndRegisterDefaults } from "../plugins/defaults/index.js";
+import { clearInjectorRegistry } from "../plugins/injector-registry.js";
+import { resetPluginRegistryForTests } from "../plugins/registry.js";
 import type { Message, ProviderResponse } from "../providers/types.js";
 import { getWorkspaceDir } from "../util/layout.js";
 import { Conversation } from "./conversation.js";
 import {
-  clearConversations,
   findConversation,
   removeSubagentConversation,
   setConversation,
@@ -396,6 +399,12 @@ function stubWorkspaceScan() {
   );
 }
 
+useConversationRegistry();
+afterAll(() => {
+  clearInjectorRegistry();
+  resetPluginRegistryForTests();
+});
+
 function makeRegisteredConversation(): Conversation {
   const conversation = makeConversation();
   // Mirror production: top-level conversations are registered in the store, so
@@ -422,7 +431,6 @@ describe("Conversation workspace injection", () => {
 
     scanCallCount = 0;
     stubWorkspaceScan();
-    clearConversations();
     resetPluginRegistryAndRegisterDefaults();
   });
 
@@ -510,7 +518,6 @@ describe("Conversation workspace injection — subagents", () => {
   beforeEach(() => {
     scanCallCount = 0;
     stubWorkspaceScan();
-    clearConversations();
     resetPluginRegistryAndRegisterDefaults();
   });
 
@@ -560,7 +567,6 @@ describe("Conversation workspace dirty-refresh E2E", () => {
 
     scanCallCount = 0;
     stubWorkspaceScan();
-    clearConversations();
     resetPluginRegistryAndRegisterDefaults();
   });
 
@@ -655,10 +661,6 @@ describe("Conversation workspace dirty-refresh E2E", () => {
 });
 
 describe("Conversation workspace dirty on file mutations", () => {
-  beforeEach(() => {
-    clearConversations();
-  });
-
   test("successful file_write marks workspace dirty", async () => {
     const conversation = makeConversation();
     await conversation.loadFromDb();

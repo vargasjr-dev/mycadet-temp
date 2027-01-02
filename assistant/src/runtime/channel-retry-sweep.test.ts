@@ -5,12 +5,8 @@ import { beforeEach, describe, expect, it, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { useChannelDeliveries } from "../__tests__/helpers/channel-deliveries.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../__tests__/helpers/json-object-schema.js";
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
-import {
-  clearConversations,
-  setConversation,
-} from "../daemon/conversation-registry.js";
 import type { TrustContext } from "../daemon/trust-context-types.js";
 import { getDb } from "../persistence/db-connection.js";
 import { initializeDb } from "../persistence/db-init.js";
@@ -264,10 +260,10 @@ function seedFailedTelegramEvent(opts: {
   return inbound.eventId;
 }
 
+const residents = useConversationRegistry();
 describe("channel-retry-sweep", () => {
   beforeEach(() => {
     resetTables();
-    clearConversations();
     deliveryCalls.length = 0;
     liveDeliveryCalls.length = 0;
     deliverReplyViaCallbackImpl = async () => {};
@@ -1451,12 +1447,9 @@ describe("channel-retry-sweep", () => {
     // running). Reprocessing would throw the busy error, which
     // `recordProcessingFailure` classifies as fatal → dead_letter. The sweep
     // must instead re-defer: skip the turn, keep the event retryable.
-    setConversation(
-      conversationId,
-      asConversation({
-        isProcessing: () => true,
-      }),
-    );
+    residents.register(conversationId, {
+      isProcessing: () => true,
+    });
 
     let processMessageCalled = false;
     await sweepFailedEvents(async () => {
@@ -1488,12 +1481,9 @@ describe("channel-retry-sweep", () => {
       .from(channelInboundEvents)
       .where(eq(channelInboundEvents.id, eventId))
       .get()!.conversationId;
-    setConversation(
-      conversationId,
-      asConversation({
-        isProcessing: () => true,
-      }),
-    );
+    residents.register(conversationId, {
+      isProcessing: () => true,
+    });
 
     const noopProcess = async () => ({ messageId: "should-not-run" });
     // Far more sweeps than RETRY_MAX_ATTEMPTS (8): the old attempt-burning defer

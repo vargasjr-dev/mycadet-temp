@@ -145,7 +145,6 @@ export {
 // channel gating, redemption outcome, method map + invite IPC schemas
 export {
   ActiveVoiceInviteSchema,
-  CreateInviteIpcResponseSchema,
   generateInviteCode,
   generateInviteToken,
   GetActiveVoiceInviteIpcResponseSchema,
@@ -169,7 +168,6 @@ export {
 
 export type {
   ActiveVoiceInvite,
-  CreateInviteIpcResponse,
   GetActiveVoiceInviteIpcResponse,
   GetActiveVoiceInviteRequest,
   InviteRedemptionOutcome,

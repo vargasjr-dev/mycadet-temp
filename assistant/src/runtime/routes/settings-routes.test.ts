@@ -10,17 +10,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { createGuardianBinding } from "../../__tests__/helpers/create-guardian-binding.js";
 import { deriveGuardianDeliveries } from "../../__tests__/helpers/derive-guardian-delivery.js";
 import { resetGatewayAclStore } from "../../__tests__/helpers/gateway-acl-store.js";
 import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import { warmGuardianBindings } from "../../contacts/guardian-delivery-reader.js";
-import {
-  clearConversations,
-  setConversation,
-} from "../../daemon/conversation-registry.js";
 import { getSqlite } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import {
@@ -326,22 +322,20 @@ const handler = (() => {
   return route.handler;
 })();
 
+const residents = useConversationRegistry();
 /**
  * Minimal Conversation stand-in exposing only the tool-snapshot accessor the
  * route reads, registered into the live conversation registry by id.
  */
 function registerFakeConversation(id: string, toolNames: string[]): void {
-  setConversation(
-    id,
-    asConversation({
-      getRegisteredToolDefinitions: () =>
-        toolNames.map((name) => ({
-          name,
-          description: "",
-          input_schema: { type: "object", properties: {}, required: [] },
-        })),
-    }),
-  );
+  residents.register(id, {
+    getRegisteredToolDefinitions: () =>
+      toolNames.map((name) => ({
+        name,
+        description: "",
+        input_schema: { type: "object", properties: {}, required: [] },
+      })),
+  });
 }
 
 /** Drop a `.disabled` sentinel into a plugin's workspace directory. */
@@ -354,7 +348,6 @@ function disablePluginSentinel(name: string): void {
 describe("GET /tools", () => {
   beforeEach(() => {
     __resetRegistryForTesting();
-    clearConversations();
   });
 
   afterEach(() => {

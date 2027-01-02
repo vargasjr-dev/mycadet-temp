@@ -4,7 +4,7 @@
  * The gateway owns the whole invite lifecycle: mint, list, revoke, and
  * redemption (validation, membership gate, atomic claim, ACL upsert) all run
  * against the gateway-canonical `ingress_invites` row inside the gateway
- * process. The daemon relays its CLI/HTTP invite surfaces here.
+ * process. Only authenticated Gateway HTTP requests can mint invites.
  *
  * ───────────────────────────────────────────────────────────────────────────
  * Invite IPC contract (the daemon relays call these via `ipcCallPersistent`;
@@ -14,19 +14,6 @@
  *     params : { sourceChannel?: string; status?: string }
  *     returns: { invites: Array<Record<string, unknown>> }   (gateway rows,
  *              sanitized — no code/token hashes)
- *
- *   invites_create
- *     params : { contactId: string; sourceChannel: string; note?: string;
- *                maxUses?: number; expiresInMs?: number;
- *                expectedExternalUserId?: string; guardianName?: string;
- *                sourceConversationId?: string }
- *     returns: { invite: Record<string, unknown>; rawToken?: string }
- *              (the gateway's one-time minted payload — row fields plus the
- *              plaintext token/inviteCode/voiceCode, never fetchable later.
- *              RAW: the daemon relay layers the presentation fields on
- *              in-process after this call; only the gateway HTTP create
- *              handler composes via the daemon's
- *              `invites_compose_presentation` IPC)
  *
  *   invites_revoke
  *     params : { id: string }
@@ -77,13 +64,11 @@ import { z } from "zod";
 import { ContactStore } from "../db/contact-store.js";
 import {
   InviteNativeError,
-  createInviteNative,
   listInvitesNative,
   redeemInviteNative,
   revokeInviteNative,
 } from "../http/routes/contacts-control-plane-proxy.js";
 import {
-  createInviteSchema,
   listInviteQueryShape,
   parseRedeemInviteBody,
 } from "../http/routes/invite-validation.js";
@@ -122,9 +107,6 @@ const ListInvitesParamsSchema = z.preprocess(
   z.object(listInviteQueryShape),
 );
 
-// The gateway HTTP handlers and IPC callers share a single create-invite schema.
-const CreateInviteParamsSchema = createInviteSchema;
-
 const InviteIdParamsSchema = z.object({
   id: z.string().min(1),
 });
@@ -152,16 +134,6 @@ export const inviteRoutes: IpcRoute[] = [
     handler: async (params?: Record<string, unknown>) => {
       const query = ListInvitesParamsSchema.parse(params ?? {});
       return await listInvitesNative(query);
-    },
-  },
-  {
-    // Verify contact → mint secrets natively → write the canonical gateway
-    // row. Returns the gateway's one-time minted payload + rawToken.
-    method: INVITES_IPC_METHODS.create,
-    schema: CreateInviteParamsSchema,
-    handler: async (params?: Record<string, unknown>) => {
-      const input = CreateInviteParamsSchema.parse(params);
-      return await createInviteNative(input);
     },
   },
   {
