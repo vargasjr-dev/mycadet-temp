@@ -7,6 +7,7 @@ import { startAcpSessionManager } from "./acp/index.js";
 import { startAppPinReconcileSweep } from "./apps/app-pin-reconciler.js";
 import { syncAvatarToCloud } from "./avatar/sync-avatar.js";
 import { startTwilioProvider } from "./calls/call-recovery.js";
+import { startHostRequests } from "./clients/requests.js";
 import { syncWorkspaceIdentityToPlatform } from "./cloud/sync-identity.js";
 import { loadEnv } from "./config/env.js";
 import { initializeCesClient } from "./credential-execution/ces-runtime.js";
@@ -75,6 +76,7 @@ async function main(): Promise<void> {
     initializeProviders,
     syncWorkspaceIdentityToPlatform,
     syncAvatarToCloud,
+    startHostRequests,
     startCliIpcServer,
     startConfiguredMcpServers,
     startConfigWatcher,

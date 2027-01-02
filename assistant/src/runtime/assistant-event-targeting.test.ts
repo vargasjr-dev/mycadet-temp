@@ -77,6 +77,11 @@ const CASES: Array<{
   reaches: string[];
 }> = [
   {
+    name: "process only",
+    targeting: { processOnly: true },
+    reaches: ["process"],
+  },
+  {
     name: "untargeted",
     targeting: undefined,
     reaches: ["mac", "web", "other user", "no principal", "process"],

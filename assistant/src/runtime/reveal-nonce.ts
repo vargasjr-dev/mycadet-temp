@@ -43,6 +43,11 @@ export function conversationRevealNonce(conversationId: string): string {
   return nonce;
 }
 
+/** Validate a pending request without minting secrets for arbitrary row IDs. */
+export function existingConversationNonce(conversationId: string) {
+  return nonces.get(conversationId);
+}
+
 /** Test-only: drop all nonces so each test starts unbound. */
 export function _resetRevealNoncesForTest(): void {
   nonces.clear();

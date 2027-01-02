@@ -5,19 +5,27 @@ import { mock, spyOn } from "bun:test";
 import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import { useTestEnv } from "../../__tests__/helpers/test-env.js";
 import * as desktop from "../../clients/desktop.js";
+import { invokeClientExec } from "../../clients/exec.js";
+import { startHostRequests } from "../../clients/requests.js";
 import {
   deleteConversation,
+  findConversation,
   setConversation,
 } from "../../daemon/conversation-registry.js";
 import {
   finishMigrations,
   resetReadinessForTest,
 } from "../../daemon/daemon-readiness.js";
+import { HostCuProxy } from "../../daemon/host-cu-proxy.js";
 import { startCliIpcServer } from "../../ipc/assistant-server.js";
-import { invokeClientExec } from "../../ipc/client-exec.js";
 import { initializeDb } from "../../persistence/db-init.js";
-import { setHubClientsForTesting } from "../../runtime/assistant-event-hub.js";
+import {
+  assistantEventHub,
+  setHubClientsForTesting,
+} from "../../runtime/assistant-event-hub.js";
 import { conversationRevealNonce } from "../../runtime/reveal-nonce.js";
+import { ForbiddenError } from "../../runtime/routes/errors.js";
+import { ROUTES as hostRoutes } from "../../runtime/routes/host-cu-routes.js";
 import { ToolExecutor } from "../../tools/executor.js";
 import { initializeTools } from "../../tools/registry.js";
 import { shellTool } from "../../tools/terminal/shell.js";
@@ -60,7 +68,12 @@ beforeAll(async () => {
 }, 30000);
 beforeEach(async () => {
   finishMigrations();
-  stop = await startCliIpcServer();
+  const close = await startCliIpcServer();
+  const unsubscribe = startHostRequests();
+  stop = () => {
+    unsubscribe();
+    close();
+  };
   calls.length = 0;
   connect("mac", "other");
   guardian = true;
@@ -69,7 +82,7 @@ beforeEach(async () => {
     id,
     asConversation({
       conversationId: id,
-      getTurnActorPrincipalId: () => "alice",
+      currentTurnSourceActorPrincipalId: "alice",
       getTurnTrust: () => ({
         trustClass: guardian ? "guardian" : "unknown",
         sourceChannel: "cadet",
@@ -265,4 +278,93 @@ test("CLI parses action-specific arguments", async () => {
   ).toMatchObject({ actions: [{ action: "key", key: "enter" }] });
   await expect(actionInput("click", ["--x", "no"])).rejects.toThrow();
   await expect(actionInput("observe", ["--target", "mac"])).rejects.toThrow();
+});
+
+test("a shell subprocess receives only the bound desktop's HTTP result", async () => {
+  mock.restore();
+  setHubClientsForTesting();
+  const conv = findConversation(id)!;
+  conv.hostCuProxy = new HostCuProxy();
+  const seen: string[] = [];
+  let refused = false;
+  const sub = assistantEventHub.subscribe({
+    type: "client",
+    clientId: "mac",
+    interfaceId: "macos",
+    capabilities: ["host_cu"],
+    actorPrincipalId: "alice",
+    async callback({ message }) {
+      seen.push(message.type);
+      if (message.type !== "host_cu_request") {
+        return;
+      }
+      const submit = (actor: string) =>
+        hostRoutes[0].handler({
+          headers: {
+            "x-cadet-client-id": "mac",
+            "x-cadet-actor-principal-id": actor,
+          },
+          body: { requestId: message.requestId, axTree: "Desktop reply" },
+        });
+      try {
+        await submit("bob");
+      } catch (error) {
+        refused = error instanceof ForbiddenError;
+      }
+      await submit("alice");
+    },
+  });
+  try {
+    const result = await shellTool.execute(
+      {
+        command:
+          '"' +
+          process.execPath +
+          '" ../../cli.ts clients exec default observe',
+        activity: "Inspect screen",
+      },
+      context,
+    );
+    expect(result.content).toContain("Desktop reply");
+    expect(refused).toBe(true);
+    expect(seen.filter((type) => type === "host_cu_request")).toHaveLength(1);
+    expect(seen).not.toContain("sync_changed");
+  } finally {
+    sub.dispose();
+  }
+}, 30000);
+
+test("a withdrawn SQLite request cancels the live dispatch", async () => {
+  const { reserveReply, pendingReplyTag } =
+    await import("../../runtime/pending-replies.js");
+  const pending = reserveReply(id, "host_cu", conversationRevealNonce(id), {
+    target: "mac",
+    action: "observe",
+    input: {},
+    capture: false,
+  });
+  const cancelled = Promise.withResolvers<void>();
+  spyOn(desktop, "dispatchDesktopAction").mockImplementation(
+    async (_ctx, _name, _input, signal) => {
+      signal!.addEventListener("abort", () => cancelled.resolve(), {
+        once: true,
+      });
+      await cancelled.promise;
+      return { content: "cancelled", isError: true };
+    },
+  );
+  try {
+    await assistantEventHub.publish(
+      {
+        id: pending.requestId,
+        emittedAt: new Date().toISOString(),
+        message: { type: "sync_changed", tags: [pendingReplyTag] },
+      },
+      { processOnly: true },
+    );
+    pending.close();
+    await cancelled.promise;
+  } finally {
+    pending.close();
+  }
 });

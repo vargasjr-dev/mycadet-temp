@@ -13,6 +13,8 @@ import { INTERFACE_IDS } from "../channels/types.js";
 import { HOST_PROXY_CAPABILITIES } from "../types/host-capabilities.js";
 
 export const AssistantEventPublishOptionsSchema = z.object({
+  /** Internal invalidations must never reach a desktop or its replay stream. */
+  processOnly: z.boolean().optional(),
   targetCapability: z.enum(HOST_PROXY_CAPABILITIES).optional(),
   targetClientId: z.string().optional(),
   targetInterfaceId: z.enum(INTERFACE_IDS).optional(),

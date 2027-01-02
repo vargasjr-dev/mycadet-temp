@@ -6,6 +6,7 @@ import type { PendingInteraction } from "./pending-interactions.js";
 import { storedInteractionSchema } from "./plugin-interaction.js";
 
 const ownedLive = and(
+  isNull(interactions.expiresAt),
   eq(interactions.resolverPid, process.pid),
   ne(interactions.kind, "plugin"),
 );
@@ -53,7 +54,7 @@ export function clearOwnedPending() {
   getDb().delete(interactions).where(ownedLive).run();
 }
 
-function alive(pid: number) {
+export function alive(pid: number) {
   if (pid === process.pid) {
     return true;
   }
@@ -78,6 +79,7 @@ export function listPending() {
       riskLevel,
     })
     .from(interactions)
+    .where(isNull(interactions.expiresAt))
     .orderBy(sql`rowid`)
     .all();
   const live = new Map<number, boolean>();

@@ -3,7 +3,6 @@ import { parseArgs } from "node:util";
 
 import type { Command } from "commander";
 
-import { invokeClientExec } from "../../ipc/client-exec.js";
 import { shouldOutputJson, writeError, writeOutput } from "../output.js";
 
 const positionals = new Map([
@@ -96,6 +95,7 @@ export function registerClientExec(cmd: Command) {
         if (capture && (await Bun.file(output).exists())) {
           throw new Error("Choose a new file for --output.");
         }
+        const { invokeClientExec } = await import("../../clients/exec.js");
         const result = await invokeClientExec(
           target,
           action,
