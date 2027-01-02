@@ -52,7 +52,7 @@ jobs:
         id: trial
         timeout-minutes: 55
         env:
-          BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID: ${{ vars.BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID }}
+          BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID: ${{ vars.BASETEN_WORKLOAD_IDENTITY_TRUST_RULE_ID || 'Xq6x40M' }}
           PROFILE: ${{ inputs.profile }}
           FILTER: ${{ inputs.filter }}
         run: |
