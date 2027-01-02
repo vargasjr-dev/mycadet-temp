@@ -28,6 +28,7 @@ import { z } from "zod";
 
 import { useChannelDeliveries } from "../../__tests__/helpers/channel-deliveries.js";
 import { handleChannelInbound } from "../../__tests__/helpers/channel-test-adapter.js";
+import { useConversationRegistry } from "../../__tests__/helpers/conversation-registry.js";
 import { createGuardianBinding } from "../../__tests__/helpers/create-guardian-binding.js";
 import {
   gatewayAclByChannelId,
@@ -36,7 +37,6 @@ import {
 import { bridgeState } from "../../__tests__/helpers/gateway-guardian-requests-store-bridge.js";
 import { useGuardianDeliveryRequests } from "../../__tests__/helpers/guardian-delivery-requests.js";
 import { jsonObjectSchema } from "../../__tests__/helpers/json-object-schema.js";
-import { asConversation } from "../../__tests__/helpers/mock-conversation.js";
 import { requireObjectRecord } from "../../__tests__/helpers/require-object-record.js";
 import { seedContactChannel } from "../../__tests__/helpers/seed-contact-channel.js";
 import {
@@ -53,10 +53,6 @@ import {
 } from "../../config/loader.js";
 import { findContactChannel } from "../../contacts/contact-store.js";
 import type { ChannelCapabilities } from "../../daemon/conversation-assembly-types.js";
-import {
-  clearConversations,
-  setConversation,
-} from "../../daemon/conversation-registry.js";
 import { loadSlackChronologicalContext } from "../../daemon/conversation-runtime-assembly.js";
 import type {
   Message,
@@ -5163,7 +5159,7 @@ describe("inbound routing and trust", () => {
 describe("Slack reactions", () => {
   let restoreDispatch: () => void;
   afterAll(() => restoreDispatch());
-  afterAll(clearConversations);
+  const residents = useConversationRegistry();
   // Wake dispatches are captured, not run: this suite pins persistence, and
   // the real background machinery would race the assertions.
   const dispatchedWakes: Array<Record<string, unknown>> = [];
@@ -5214,7 +5210,6 @@ describe("Slack reactions", () => {
     db.run("DELETE FROM contact_channels");
     db.run("DELETE FROM contacts");
     gatewayGuardians = [];
-    clearConversations();
     dispatchedWakes.length = 0;
   }
 
@@ -5518,12 +5513,9 @@ describe("Slack reactions", () => {
     test("a persisted reaction stale-marks the resident conversation", async () => {
       const conversationId = seedStoredMessage("1700000000.111111");
       const markHistoryStale = mock(() => {});
-      setConversation(
-        conversationId,
-        asConversation({
-          markHistoryStale,
-        }),
-      );
+      residents.register(conversationId, {
+        markHistoryStale,
+      });
 
       const resp = await handleChannelInbound(
         buildReactionRequest("reaction:thumbsup"),
@@ -5535,12 +5527,9 @@ describe("Slack reactions", () => {
     test("a duplicate reaction does not stale-mark again", async () => {
       const conversationId = seedStoredMessage("1700000000.111111");
       const markHistoryStale = mock(() => {});
-      setConversation(
-        conversationId,
-        asConversation({
-          markHistoryStale,
-        }),
-      );
+      residents.register(conversationId, {
+        markHistoryStale,
+      });
       const sharedExternalMessageId = `${SLACK_CHANNEL_ID}:1700000000.777777:bob`;
       const makeReq = () =>
         buildReactionRequest("reaction:tada", {

@@ -1,5 +1,4 @@
-import { describe, expect, test } from "bun:test";
-import { beforeEach } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 
 // SDK error classes are constructed via their exports so we produce
 // real instances that pass the provider clients' `instanceof` checks.
@@ -7,7 +6,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { ApiError as GeminiApiError } from "@google/genai";
 import OpenAI from "openai";
 
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
+import { clearInjectorRegistry } from "../plugins/injector-registry.js";
 import { detectAnthropicContextOverflow } from "./anthropic/client.js";
 import { detectGeminiContextOverflow } from "./gemini/client.js";
 import { detectOpenAICompatibleContextOverflow } from "./openai/chat-completions-provider.js";
@@ -384,29 +384,25 @@ describe("detectGeminiContextOverflow", () => {
 const { applyRuntimeInjections } =
   await import("../daemon/conversation-runtime-assembly.js");
 const { formatTurnTimestamp } = await import("../daemon/date-context.js");
-const { clearConversations, setConversation } =
-  await import("../daemon/conversation-registry.js");
 const { initializeDb } = await import("../persistence/db-init.js");
 const { registerDefaultPluginInjectors } =
   await import("../plugins/defaults/index.js");
 
 await initializeDb();
 registerDefaultPluginInjectors();
+afterAll(clearInjectorRegistry);
 
+const residents = useConversationRegistry();
 const NO_SNAPSHOT_CONVERSATION_ID = "conv-turn-context-no-snapshot";
 
 function seedConversationWithoutSnapshot(): void {
-  setConversation(
-    NO_SNAPSHOT_CONVERSATION_ID,
-    asConversation({
-      conversationId: NO_SNAPSHOT_CONVERSATION_ID,
-      workingDir: "/sandbox",
-      workspaceTopLevelContext: "",
-      workspaceTopLevelDirty: false,
-      // No `currentTurnTemporalSnapshot` — the loop never froze one for this
-      // conversation (the evicted-and-reloaded / test-fake shape).
-    }),
-  );
+  residents.register(NO_SNAPSHOT_CONVERSATION_ID, {
+    workingDir: "/sandbox",
+    workspaceTopLevelContext: "",
+    workspaceTopLevelDirty: false,
+    // No `currentTurnTemporalSnapshot` — the loop never froze one for this
+    // conversation (the evicted-and-reloaded / test-fake shape).
+  });
 }
 
 function userTurn(text: string): Message[] {
@@ -414,10 +410,6 @@ function userTurn(text: string): Message[] {
 }
 
 describe("turn-context clock fallback", () => {
-  beforeEach(() => {
-    clearConversations();
-  });
-
   test("emits a <turn_context> block for a conversation with no frozen snapshot", async () => {
     seedConversationWithoutSnapshot();
     const result = await applyRuntimeInjections(userTurn("hello"), {
@@ -449,19 +441,15 @@ describe("turn-context clock fallback", () => {
   });
 
   test("a frozen snapshot still wins: client timezone flows through unchanged", async () => {
-    setConversation(
-      "conv-turn-context-with-snapshot",
-      asConversation({
-        conversationId: "conv-turn-context-with-snapshot",
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        currentTurnTemporalSnapshot: {
-          clientTimezone: "America/New_York",
-          timeSinceLastMessage: null,
-        },
-      }),
-    );
+    residents.register("conv-turn-context-with-snapshot", {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      currentTurnTemporalSnapshot: {
+        clientTimezone: "America/New_York",
+        timeSinceLastMessage: null,
+      },
+    });
     const result = await applyRuntimeInjections(userTurn("hello"), {
       conversationId: "conv-turn-context-with-snapshot",
     });

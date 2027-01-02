@@ -1,4 +1,5 @@
 import {
+  afterAll,
   afterEach,
   beforeEach,
   describe,
@@ -7,7 +8,12 @@ import {
   test,
 } from "bun:test";
 
+import { useConversationRegistry } from "../../../__tests__/helpers/conversation-registry.js";
 import { formatTurnTimestamp } from "../../../daemon/date-context.js";
+import { clearInjectorRegistry } from "../../injector-registry.js";
+useConversationRegistry();
+afterAll(clearInjectorRegistry);
+
 beforeEach(() => setSystemTime(new Date("2026-04-02T12:00:00Z")));
 afterEach(() => setSystemTime());
 
@@ -17,10 +23,7 @@ import { asConversation } from "../../../__tests__/helpers/mock-conversation.js"
 import { stripInjectionsForCompaction } from "../../../context/strip-injections.js";
 import type { Conversation } from "../../../daemon/conversation.js";
 import type { ChannelCapabilities } from "../../../daemon/conversation-assembly-types.js";
-import {
-  clearConversations,
-  setConversation,
-} from "../../../daemon/conversation-registry.js";
+import { setConversation } from "../../../daemon/conversation-registry.js";
 import { applyRuntimeInjections } from "../../../daemon/conversation-runtime-assembly.js";
 import {
   type SlackMessageMetadata,
@@ -185,7 +188,6 @@ function seedSlackChannelRows(
 describe("disk-pressure-warning injector", () => {
   beforeEach(() => {
     registerDefaultPluginInjectors();
-    clearConversations();
     resetLiveConversation();
     const db = getDb();
     db.delete(messages)

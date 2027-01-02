@@ -1,4 +1,5 @@
 import {
+  afterAll,
   afterEach,
   beforeAll,
   beforeEach,
@@ -27,7 +28,11 @@ import {
   wrapMemoryPointerBlock,
 } from "../plugins/defaults/memory/memory-marker.js";
 import { MEMORY_V3_POINTER_BLOCK_ID } from "../plugins/defaults/memory/v3/types.js";
-import { registerPluginInjectors } from "../plugins/injector-registry.js";
+import {
+  clearInjectorRegistry,
+  registerPluginInjectors,
+} from "../plugins/injector-registry.js";
+import { resetPluginRegistryForTests } from "../plugins/registry.js";
 import { AnthropicProvider } from "../providers/anthropic/client.js";
 import { OpenAIResponsesProvider } from "../providers/openai/responses-provider.js";
 import type {
@@ -38,7 +43,7 @@ import type {
 import { getWorkspaceDir } from "../util/layout.js";
 import { Conversation } from "./conversation.js";
 import {
-  clearConversations,
+  deleteConversation,
   setConversation,
 } from "./conversation-registry.js";
 
@@ -208,8 +213,28 @@ const TURN1_POINTER = wrapMemoryPointerBlock(
   "Already in context above, relevant again this turn:\nmemory/concepts/plans.md § Alpha",
 );
 
+async function runTwoTurns(conversation: Conversation) {
+  setConversation(conversation.conversationId, conversation);
+  try {
+    await conversation.loadFromDb();
+    await conversation.processMessage({ content: "Hello", attachments: [] });
+    await conversation.processMessage({
+      content: "Follow up",
+      attachments: [],
+    });
+    return structuredClone(conversation.getMessages());
+  } finally {
+    deleteConversation(conversation.conversationId);
+    conversation.dispose();
+  }
+}
+
+afterAll(() => {
+  clearInjectorRegistry();
+  resetPluginRegistryForTests();
+});
+
 beforeAll(async () => {
-  clearConversations();
   seedHistory("conv-1", []);
   resetPluginRegistryAndRegisterDefaults();
   // Stand in for the memory-v3 pointer injector on the OPENING turn only:
@@ -246,11 +271,7 @@ beforeAll(async () => {
     getWorkspaceDir(),
     { maxTokens: 4096 },
   );
-  setConversation(conversation.conversationId, conversation);
-  await conversation.loadFromDb();
-
-  await conversation.processMessage({ content: "Hello", attachments: [] });
-  await conversation.processMessage({ content: "Follow up", attachments: [] });
+  await runTwoTurns(conversation);
 
   calls = recorded;
 });
@@ -577,11 +598,7 @@ describe("prompt cache stability across daemon restart", () => {
       getWorkspaceDir(),
       { maxTokens: 4096 },
     );
-    setConversation(live.conversationId, live);
-    await live.loadFromDb();
-    await live.processMessage({ content: "Hello", attachments: [] });
-    await live.processMessage({ content: "Follow up", attachments: [] });
-    cachedHistory = JSON.parse(JSON.stringify(live.getMessages()));
+    cachedHistory = await runTwoTurns(live);
 
     const restarted = new Conversation(
       RESTART_CONVERSATION_ID,

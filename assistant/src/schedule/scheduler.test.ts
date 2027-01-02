@@ -33,6 +33,7 @@ import {
 import { z } from "zod";
 
 import { useFastTimers } from "../__tests__/fast-timers.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { useDiskPressure } from "../__tests__/helpers/disk-pressure.js";
 import { asConversation } from "../__tests__/helpers/mock-conversation.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
@@ -48,7 +49,6 @@ import {
 import {
   clearConversations,
   setConversation,
-  setSubagentConversation,
 } from "../daemon/conversation-registry.js";
 import { INTERNAL_GUARDIAN_TRUST_CONTEXT } from "../daemon/trust-context.js";
 import { PermissionPrompter } from "../permissions/prompter.js";
@@ -1928,10 +1928,10 @@ describe("scheduler workflow-mode spending limit", () => {
  */
 
 describe("schedule result notification wiring", () => {
+  const residents = useConversationRegistry();
   useFastTimers();
 
   beforeEach(() => {
-    clearConversations();
     _clearRegistryForTesting();
     delegateOnRun = (id) => {
       addMessage(id, "assistant", "Morning report.");
@@ -2500,18 +2500,18 @@ describe("schedule result notification wiring", () => {
           cronRunId: runId,
           onEvent: () => {},
         });
-        const live = asConversation({
+        const live = {
           isProcessing: () => false,
           snapshotQueuedMessages: () => queue.snapshot(),
-        });
+        };
         if (location === "parent") {
-          setConversation(id, live);
+          residents.register(id, live);
         } else {
           attachRunningChild(
             id,
             location === "reused-child" ? undefined : runId,
           ).settle();
-          setSubagentConversation(
+          residents.registerSubagent(
             getSubagentManager().getChildrenOf(id)[0].conversationId,
             live,
           );

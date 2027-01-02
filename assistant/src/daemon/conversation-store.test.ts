@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -15,7 +16,6 @@ import { initializeDb } from "../persistence/db-init.js";
 import { getSubagentManager } from "../subagent/manager.js";
 import { Conversation } from "./conversation.js";
 import {
-  clearConversations,
   conversationCount,
   conversationIds,
   findConversation,
@@ -54,18 +54,17 @@ await initializeDb();
 const seedCloud = useCloudIdentity();
 beforeEach(() => {
   seedCloud();
-});
-
-setConfig("llm", {
-  callSites: {
-    mainAgent: {
-      provider: "anthropic",
-      provider_connection: "anthropic-conn",
-      model: "claude-opus-4-6",
+  setConfig("llm", {
+    callSites: {
+      mainAgent: {
+        provider: "anthropic",
+        provider_connection: "anthropic-conn",
+        model: "claude-opus-4-6",
+      },
     },
-  },
+  });
+  setConfig("memory", { enabled: false, v2: { enabled: false } });
 });
-setConfig("memory", { enabled: false, v2: { enabled: false } });
 
 import { eq } from "drizzle-orm";
 
@@ -81,22 +80,18 @@ function seed(id: string, createdAt = 1000) {
 function remove(id: string) {
   getDb().delete(conversations).where(eq(conversations.id, id)).run();
 }
-// Acquires yield during real setup. Issue competing calls and deletes synchronously before awaiting them.
-function resetAcquireState(): void {
+afterEach(() => {
   clearAllActiveConversations();
-}
+});
+
 describe("getOrCreateConversation ephemeral flag", () => {
   test("ephemeral call does not persist a conversations row", async () => {
-    clearAllActiveConversations();
-
     await getOrCreateConversation("greeting", { ephemeral: true });
 
     expect(getConversation("greeting")).toBeNull();
   });
 
   test("non-ephemeral call persists a conversations row", async () => {
-    clearAllActiveConversations();
-
     await getOrCreateConversation("real-conversation-id");
 
     // No trust context on this call, so no origin is asserted: the row is
@@ -113,7 +108,6 @@ describe("acquisitions sharing one flight", () => {
     // from there gives one id two instances: the registry keeps whichever was
     // written last, and the other one runs with its own processing flag and
     // its own queue.
-    resetAcquireState();
     seed("herd-conversation");
 
     // Passes its up-front row read, then shares the flight in the queue.
@@ -147,7 +141,6 @@ describe("acquisitions sharing one flight", () => {
     // deleted, and reports that. This caller was accepted for the row written
     // after it, which is still there, so taking the null would drop work the
     // conversation on screen can still accept.
-    resetAcquireState();
     seed("rejoin-conversation");
 
     // Passes its up-front row read, then shares the flight in the queue.
@@ -196,7 +189,6 @@ describe("acquisitions sharing one flight", () => {
     // The control on the retry above. Reconsulting is for a caller whose row
     // outlived the flight's, and a caller with no row at all has to keep
     // getting the answer its callers reclaim uploads on.
-    resetAcquireState();
     seed("rejoin-absent-conversation");
 
     const doomed = getOrCreateConversation("rejoin-absent-conversation", {
@@ -372,10 +364,8 @@ describe("evictConversationsForReload", () => {
     for (const spy of spies) {
       spy.mockRestore();
     }
-    clearConversations();
   });
   beforeEach(() => {
-    clearConversations();
     abortedParents.length = 0;
     activeParents.clear();
   });

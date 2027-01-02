@@ -6,14 +6,10 @@ import { z } from "zod";
 
 import { useChannelDeliveries } from "../../../__tests__/helpers/channel-deliveries.js";
 import { seedHistory } from "../../../__tests__/helpers/conversation-history.js";
-import { asConversation } from "../../../__tests__/helpers/mock-conversation.js";
+import { useConversationRegistry } from "../../../__tests__/helpers/conversation-registry.js";
 import { useMemorySecureKeys } from "../../../__tests__/helpers/secure-keys.js";
 import * as guardianReader from "../../../contacts/guardian-delivery-reader.js";
 import { CONVERSATION_BUSY_MESSAGE } from "../../../daemon/conversation-messaging.js";
-import {
-  clearConversations,
-  setConversation,
-} from "../../../daemon/conversation-registry.js";
 import type { TrustContext } from "../../../daemon/trust-context-types.js";
 import { slackTransport } from "../../../messaging/providers/slack/transport.js";
 import { getDb, getSqlite } from "../../../persistence/db-connection.js";
@@ -252,10 +248,10 @@ beforeEach(() => {
   };
 });
 
+const residents = useConversationRegistry();
 await initializeDb();
 beforeEach(() => {
   __resetChannelTurnAdmissionForTests();
-  clearConversations();
   deliveredChannelReplies.length = 0;
   sentStreamOps.length = 0;
   sendChannelStreamOpImpl = async () => ({ ok: true });
@@ -975,7 +971,7 @@ describe("processChannelMessageInBackground — admission (queue if busy)", () =
           idleWaiters.add(notify);
         }),
     };
-    setConversation(conversationId, asConversation(fake));
+    residents.register(conversationId, fake);
     return {
       release: () => {
         processing = false;

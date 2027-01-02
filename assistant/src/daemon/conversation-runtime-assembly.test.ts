@@ -18,7 +18,7 @@ import type { PostCompactContext } from "@mycadet/plugin-api";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { asConversation } from "../__tests__/helpers/mock-conversation.js";
+import { useConversationRegistry } from "../__tests__/helpers/conversation-registry.js";
 import { useMemoryCollection } from "../__tests__/helpers/qdrant-requests.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { SurfaceDataByType } from "../api/surfaces.js";
@@ -81,6 +81,7 @@ import {
   type UnifiedTurnContextOptions,
 } from "../plugins/defaults/turn-context/unified-turn-context.js";
 import {
+  clearInjectorRegistry,
   getRegisteredInjectors,
   registerPluginInjectors,
   unregisterPluginInjectors,
@@ -100,10 +101,6 @@ import {
   getWorkspacePromptPath,
 } from "../util/layout.js";
 import type { ChannelCapabilities } from "./conversation-assembly-types.js";
-import {
-  clearConversations,
-  setConversation,
-} from "./conversation-registry.js";
 import type { SlackTranscriptInputRow } from "./conversation-runtime-assembly.js";
 import {
   applyRuntimeInjections,
@@ -139,8 +136,10 @@ import type { TrustContext } from "./trust-context-types.js";
 // config so the v1 injection chain assertions stay meaningful. The Slack
 // suites below need a bot user id, and the timezone-resolution suite re-seeds
 // `ui` per test via `seedUiTimezones`.
-setConfig("memory", { v2: { enabled: false } });
-setConfig("slack", { botUserId: "U_BOT" });
+beforeEach(() => {
+  setConfig("memory", { v2: { enabled: false } });
+  setConfig("slack", { botUserId: "U_BOT" });
+});
 
 // Per-test overrides for `ui.userTimezone` / `ui.detectedTimezone` so the
 // config self-resolution inside `applyRuntimeInjections` can be exercised.
@@ -167,6 +166,8 @@ const fixedNow = new Date("2026-04-02T12:00:00Z");
 const FIXED_TURN_TIMESTAMP = formatTurnTimestamp({ nowMs: fixedNow.getTime() });
 beforeEach(() => setSystemTime(fixedNow));
 afterEach(() => setSystemTime());
+
+const residents = useConversationRegistry();
 // Conversation id the runtime-injection tests register their live conversation
 // under; passed explicitly now that `applyRuntimeInjections` requires the
 // caller to name the conversation it resolves through.
@@ -191,6 +192,7 @@ function textOf(block: ContentBlock | undefined): string {
 // walk a non-empty chain. Registered at module load (before any describe runs)
 // because the chain-driving tests span multiple `describe` blocks.
 registerDefaultPluginInjectors();
+afterAll(clearInjectorRegistry);
 
 // The pkb-reminder injector derives PKB-active state from the workspace itself
 // — `readPkbContext()` returning content behind the personal-memory trust gate
@@ -227,9 +229,7 @@ function clearNowScratchpad(): void {
 // non-dirty workspace context (non-null content, not dirty) so
 // `resolveWorkspaceTopLevelContext` returns it verbatim without rescanning the
 // filesystem, and an active dynamic-page surface, so `applyRuntimeInjections`
-// resolves the `<workspace>` and `<active_workspace>` blocks from it;
-// `clearConversations()` between tests keeps suites that assert the blocks are
-// absent unaffected.
+// resolves the `<workspace>` and `<active_workspace>` blocks from it.
 function seedActiveSurfaceConversation(
   conversationId: string,
   workspaceText: string,
@@ -242,50 +242,37 @@ function seedActiveSurfaceConversation(
     timeSinceLastMessage: string | null;
   },
 ): void {
-  setConversation(
-    conversationId,
-    asConversation({
-      conversationId,
-      workingDir: "/sandbox",
-      workspaceTopLevelContext: workspaceText,
-      workspaceTopLevelDirty: false,
-      currentActiveSurfaceId: surfaceId,
-      surfaceState: new Map<string, SurfaceStateEntry>([
-        [surfaceId, { surfaceType: "dynamic_page", data }],
-      ]),
-      channelCapabilities: channelCapabilities ?? undefined,
-      commandIntent,
-      currentTurnTemporalSnapshot,
-    }),
-  );
-}
-
-function clearWorkspaceContext(): void {
-  clearConversations();
+  residents.register(conversationId, {
+    workingDir: "/sandbox",
+    workspaceTopLevelContext: workspaceText,
+    workspaceTopLevelDirty: false,
+    currentActiveSurfaceId: surfaceId,
+    surfaceState: new Map<string, SurfaceStateEntry>([
+      [surfaceId, { surfaceType: "dynamic_page", data }],
+    ]),
+    channelCapabilities: channelCapabilities ?? undefined,
+    commandIntent,
+    currentTurnTemporalSnapshot,
+  });
 }
 
 // The `<channel_capabilities>` branch and the Slack gates source the channel
 // capabilities off the live `Conversation` looked up by `conversationId`.
 // Register a fake fallback instance carrying the given capabilities (and a
 // non-dirty empty workspace + empty surface so the other live-sourced branches
-// stay inert) so `applyRuntimeInjections` resolves them; `clearConversations()`
-// between tests keeps suites asserting absence unaffected.
+// stay inert) so `applyRuntimeInjections` resolves them.
 function seedChannelCapabilitiesConversation(
   caps: ChannelCapabilities | null,
   transportHints?: string[],
 ): void {
-  setConversation(
-    "runtime-assembly-fallback",
-    asConversation({
-      conversationId: "runtime-assembly-fallback",
-      workingDir: "/sandbox",
-      workspaceTopLevelContext: "",
-      workspaceTopLevelDirty: false,
-      surfaceState: new Map(),
-      channelCapabilities: caps ?? undefined,
-      transportHints,
-    }),
-  );
+  residents.register("runtime-assembly-fallback", {
+    workingDir: "/sandbox",
+    workspaceTopLevelContext: "",
+    workspaceTopLevelDirty: false,
+    surfaceState: new Map(),
+    channelCapabilities: caps ?? undefined,
+    transportHints,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -858,8 +845,6 @@ function withoutTurnContext(content: Message["content"]): Message["content"] {
 // ---------------------------------------------------------------------------
 
 describe("applyRuntimeInjections with channelCapabilities", () => {
-  afterEach(clearConversations);
-
   const baseMessages: Message[] = [
     {
       role: "user",
@@ -1134,7 +1119,6 @@ describe("applyRuntimeInjections — injection mode", () => {
   afterEach(() => {
     clearPkbContent();
     clearNowScratchpad();
-    clearWorkspaceContext();
   });
 
   test("full mode (default) includes all injections", async () => {
@@ -1165,18 +1149,14 @@ describe("applyRuntimeInjections — injection mode", () => {
     // rehydration-order tests in conversation-lifecycle.test.ts). background-turn
     // fires only for a background/scheduled live conversation, so register one
     // under the turn's conversation id.
-    setConversation(
-      "injection-mode-conv",
-      asConversation({
-        conversationId: "injection-mode-conv",
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        surfaceState: new Map(),
-        channelCapabilities,
-        conversationType: "background",
-      }),
-    );
+    residents.register("injection-mode-conv", {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      surfaceState: new Map(),
+      channelCapabilities,
+      conversationType: "background",
+    });
 
     const { blocks } = await applyRuntimeInjections(baseMessages, fullOptions);
 
@@ -2389,8 +2369,6 @@ describe("buildUnifiedTurnContextBlock", () => {
 // ---------------------------------------------------------------------------
 
 describe("applyRuntimeInjections with unifiedTurnContext", () => {
-  afterEach(clearConversations);
-
   const baseMessages: Message[] = [
     {
       role: "user",
@@ -2413,24 +2391,20 @@ describe("applyRuntimeInjections with unifiedTurnContext", () => {
   // context (so the injector sources the interface label to match
   // `sampleOptions.interfaceName`).
   function seedTemporalSnapshot(): void {
-    setConversation(
-      "runtime-assembly-fallback",
-      asConversation({
-        conversationId: "runtime-assembly-fallback",
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        surfaceState: new Map(),
-        currentTurnTemporalSnapshot: {
-          clientTimezone: null,
-          timeSinceLastMessage: null,
-        },
-        currentTurnInterfaceContext: {
-          userMessageInterface: "macos",
-          assistantMessageInterface: "macos",
-        },
-      }),
-    );
+    residents.register("runtime-assembly-fallback", {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      surfaceState: new Map(),
+      currentTurnTemporalSnapshot: {
+        clientTimezone: null,
+        timeSinceLastMessage: null,
+      },
+      currentTurnInterfaceContext: {
+        userMessageInterface: "macos",
+        assistantMessageInterface: "macos",
+      },
+    });
   }
 
   test("injects the turn-context block when the inputs are provided", async () => {
@@ -2510,7 +2484,6 @@ describe("applyRuntimeInjections with unifiedTurnContext", () => {
 describe("applyRuntimeInjections timezone resolution", () => {
   afterEach(() => {
     seedUiTimezones({});
-    clearConversations();
   });
 
   const baseMessages: Message[] = [
@@ -2525,20 +2498,16 @@ describe("applyRuntimeInjections timezone resolution", () => {
     clientTimezone: string | null,
     timeSinceLastMessage: string | null = null,
   ): void {
-    setConversation(
-      "runtime-assembly-fallback",
-      asConversation({
-        conversationId: "runtime-assembly-fallback",
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        surfaceState: new Map(),
-        currentTurnTemporalSnapshot: {
-          clientTimezone,
-          timeSinceLastMessage,
-        },
-      }),
-    );
+    residents.register("runtime-assembly-fallback", {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      surfaceState: new Map(),
+      currentTurnTemporalSnapshot: {
+        clientTimezone,
+        timeSinceLastMessage,
+      },
+    });
   }
 
   function injectedText(result: { messages: Message[] }): string {
@@ -2668,8 +2637,6 @@ describe("applyRuntimeInjections timezone resolution", () => {
 // ---------------------------------------------------------------------------
 
 describe("applyRuntimeInjections blocks.unifiedTurnContext", () => {
-  afterEach(clearConversations);
-
   const userTailMessages: Message[] = [
     {
       role: "user",
@@ -2692,24 +2659,20 @@ describe("applyRuntimeInjections blocks.unifiedTurnContext", () => {
   // context (so the injector sources the interface label to match
   // `sampleOptions.interfaceName`).
   function seedTemporalSnapshot(): void {
-    setConversation(
-      "runtime-assembly-fallback",
-      asConversation({
-        conversationId: "runtime-assembly-fallback",
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        surfaceState: new Map(),
-        currentTurnTemporalSnapshot: {
-          clientTimezone: null,
-          timeSinceLastMessage: null,
-        },
-        currentTurnInterfaceContext: {
-          userMessageInterface: "macos",
-          assistantMessageInterface: "macos",
-        },
-      }),
-    );
+    residents.register("runtime-assembly-fallback", {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      surfaceState: new Map(),
+      currentTurnTemporalSnapshot: {
+        clientTimezone: null,
+        timeSinceLastMessage: null,
+      },
+      currentTurnInterfaceContext: {
+        userMessageInterface: "macos",
+        assistantMessageInterface: "macos",
+      },
+    });
   }
 
   test("captures unifiedTurnContext when tail is a user message", async () => {
@@ -2893,23 +2856,18 @@ describe("applyRuntimeInjections — subagent status", () => {
   // a fallback fake carrying that delegation for the seeded children to
   // surface.
   beforeEach(() => {
-    setConversation(
-      FALLBACK_CONVERSATION_ID,
-      asConversation({
-        conversationId: FALLBACK_CONVERSATION_ID,
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        surfaceState: new Map(),
-        getSubagentChildren: () =>
-          getSubagentManager().getChildrenOf(FALLBACK_CONVERSATION_ID),
-      }),
-    );
+    residents.register(FALLBACK_CONVERSATION_ID, {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      surfaceState: new Map(),
+      getSubagentChildren: () =>
+        getSubagentManager().getChildrenOf(FALLBACK_CONVERSATION_ID),
+    });
   });
 
   afterEach(() => {
     clearSeededSubagents();
-    clearConversations();
   });
 
   test("includes self-resolved subagent status in full mode", async () => {
@@ -2958,17 +2916,13 @@ describe("applyRuntimeInjections — subagent status", () => {
 
   test("skips subagent status when the conversation is itself a subagent", async () => {
     // GIVEN the live conversation is itself a subagent (no nesting)
-    setConversation(
-      "runtime-assembly-fallback",
-      asConversation({
-        conversationId: "runtime-assembly-fallback",
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        surfaceState: new Map(),
-        isSubagent: true,
-      }),
-    );
+    residents.register("runtime-assembly-fallback", {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      surfaceState: new Map(),
+      isSubagent: true,
+    });
     // AND a child is registered under its id
     seedSubagentChild(
       "runtime-assembly-fallback",
@@ -3420,7 +3374,6 @@ describe("applyRuntimeInjections — PKB relevance hints", () => {
 
 describe("Slack channel chronological rendering — multi-thread", () => {
   afterEach(() => {
-    clearConversations();
     // The focus-block tests persist rows under the runtime-assembly fallback
     // conversation; clear them so later tests resolve against an empty DB.
     const db = getDb();
@@ -4163,14 +4116,10 @@ describe("Slack channel chronological rendering — multi-thread", () => {
     };
     registerPluginInjectors(V3_PROBE_PLUGIN, [probeMemoryV3Injector(seen)]);
     try {
-      setConversation(
-        FALLBACK_CONVERSATION_ID,
-        asConversation({
-          conversationId: FALLBACK_CONVERSATION_ID,
-          currentCallSite: "callAgent",
-          currentTurnSkipMemoryRetrieval: true,
-        }),
-      );
+      residents.register(FALLBACK_CONVERSATION_ID, {
+        currentCallSite: "callAgent",
+        currentTurnSkipMemoryRetrieval: true,
+      });
       for (const isReInjection of [false, true]) {
         await applyRuntimeInjections(
           [{ role: "user", content: [{ type: "text", text: "circle that" }] }],
@@ -4910,22 +4859,18 @@ describe("Slack channel chronological rendering — multi-thread", () => {
         )
         .run();
     }
-    setConversation(
-      "runtime-assembly-fallback",
-      asConversation({
-        conversationId: "runtime-assembly-fallback",
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        surfaceState: new Map(),
-        channelCapabilities: caps,
-        trustContext: { trustClass: "guardian", sourceChannel: "cadet" },
-        slackContextCompactionWatermarkTs:
-          compaction.slackContextCompactionWatermarkTs ?? null,
-        contextCompactedMessageCount:
-          compaction.contextCompactedMessageCount ?? 0,
-      }),
-    );
+    residents.register("runtime-assembly-fallback", {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      surfaceState: new Map(),
+      channelCapabilities: caps,
+      trustContext: { trustClass: "guardian", sourceChannel: "cadet" },
+      slackContextCompactionWatermarkTs:
+        compaction.slackContextCompactionWatermarkTs ?? null,
+      contextCompactedMessageCount:
+        compaction.contextCompactedMessageCount ?? 0,
+    });
   }
 
   // Re-run a Slack-channel turn through the public assembly path. The
@@ -7256,19 +7201,15 @@ function userMsg(text: string): Message {
 // injectors resolve their blocks from it (the orchestrator no longer threads
 // workspace or active-surface content as options).
 function registerFallbackConversation(fields: Record<string, unknown>): void {
-  setConversation(
-    FALLBACK_CONVERSATION_ID,
-    asConversation({
-      conversationId: FALLBACK_CONVERSATION_ID,
-      workingDir: "/sandbox",
-      // Non-dirty empty workspace by default so the workspace-context injector
-      // skips both the filesystem rescan and the DB refresh unless a test
-      // explicitly seeds a block via `workspaceTopLevelContext`.
-      workspaceTopLevelContext: "",
-      workspaceTopLevelDirty: false,
-      ...fields,
-    }),
-  );
+  residents.register(FALLBACK_CONVERSATION_ID, {
+    workingDir: "/sandbox",
+    // Non-dirty empty workspace by default so the workspace-context injector
+    // skips both the filesystem rescan and the DB refresh unless a test
+    // explicitly seeds a block via `workspaceTopLevelContext`.
+    workspaceTopLevelContext: "",
+    workspaceTopLevelDirty: false,
+    ...fields,
+  });
 }
 
 // Seed the live conversation registry with a pre-rendered top-level block. The
@@ -7331,10 +7272,6 @@ function withoutTurnContextConversationRuntimeWorkspace(
 }
 
 describe("applyRuntimeInjections — workspace top-level context", () => {
-  afterEach(() => {
-    clearConversations();
-  });
-
   test("injects workspace context when registered", async () => {
     seedWorkspaceContext(sampleContext);
     const messages: Message[] = [userMsg("Hello")];
@@ -7437,10 +7374,6 @@ describe("applyRuntimeInjections — workspace top-level context", () => {
 });
 
 describe("applyRuntimeInjections — minimal mode skips workspace blocks", () => {
-  afterEach(() => {
-    clearConversations();
-  });
-
   test("minimal mode skips workspace top-level context", async () => {
     seedWorkspaceContext(sampleContext);
     const messages: Message[] = [userMsg("Hello")];
@@ -7547,8 +7480,7 @@ describe("injector chain", () => {
   // The workspace-context injector sources its block off the live `Conversation`
   // looked up by `conversationId`. Seed a fake instance carrying a non-dirty
   // workspace cache under the id `makeTurnContext()` uses so the injector emits
-  // the block; `clearConversations()` between tests keeps suites that assert the
-  // workspace block is absent unaffected.
+  // the block.
   function seedWorkspaceContext(
     text: string,
     currentTurnTemporalSnapshot?: {
@@ -7557,26 +7489,22 @@ describe("injector chain", () => {
     },
     interfaceName?: InterfaceId,
   ): void {
-    setConversation(
-      TEST_CONVERSATION_ID,
-      asConversation({
-        conversationId: TEST_CONVERSATION_ID,
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: text,
-        workspaceTopLevelDirty: false,
-        currentTurnTemporalSnapshot,
-        currentTurnInterfaceContext: interfaceName
-          ? {
-              userMessageInterface: interfaceName,
-              assistantMessageInterface: interfaceName,
-            }
-          : undefined,
-        // Mirrors Conversation.getSubagentChildren: the `<active_subagents>` block
-        // is sourced from the live conversation, which delegates to the manager.
-        getSubagentChildren: () =>
-          getSubagentManager().getChildrenOf(TEST_CONVERSATION_ID),
-      }),
-    );
+    residents.register(TEST_CONVERSATION_ID, {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: text,
+      workspaceTopLevelDirty: false,
+      currentTurnTemporalSnapshot,
+      currentTurnInterfaceContext: interfaceName
+        ? {
+            userMessageInterface: interfaceName,
+            assistantMessageInterface: interfaceName,
+          }
+        : undefined,
+      // Mirrors Conversation.getSubagentChildren: the `<active_subagents>` block
+      // is sourced from the live conversation, which delegates to the manager.
+      getSubagentChildren: () =>
+        getSubagentManager().getChildrenOf(TEST_CONVERSATION_ID),
+    });
   }
 
   // `applyRuntimeInjections` gates the `<turn_context>` block on the live
@@ -7585,19 +7513,15 @@ describe("injector chain", () => {
   // fall back to the runtime-assembly fallback conversation, so seed the snapshot
   // there.
   function seedFallbackTemporalSnapshot(): void {
-    setConversation(
-      "runtime-assembly-fallback",
-      asConversation({
-        conversationId: "runtime-assembly-fallback",
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        currentTurnTemporalSnapshot: {
-          clientTimezone: null,
-          timeSinceLastMessage: null,
-        },
-      }),
-    );
+    residents.register("runtime-assembly-fallback", {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      currentTurnTemporalSnapshot: {
+        clientTimezone: null,
+        timeSinceLastMessage: null,
+      },
+    });
   }
 
   // Persist Slack-channel rows for the turn conversation so
@@ -7699,7 +7623,6 @@ describe("injector chain", () => {
     registerDefaultPluginInjectors();
     clearPkbContent();
     clearNowScratchpad();
-    clearConversations();
     clearSeededSubagents();
     const db = getDb();
     db.delete(messages)
@@ -7985,23 +7908,19 @@ describe("injector chain", () => {
         createdAt: 1700000005_000,
       },
     ]);
-    setConversation(
-      TEST_CONVERSATION_ID,
-      asConversation({
-        conversationId: TEST_CONVERSATION_ID,
-        workingDir: "/sandbox",
-        workspaceTopLevelContext: "",
-        workspaceTopLevelDirty: false,
-        trustContext: { trustClass: "guardian", sourceChannel: "cadet" },
-        channelCapabilities: {
-          channel: "slack",
-          dashboardCapable: false,
-          supportsDynamicUi: false,
-          supportsVoiceInput: false,
-          chatType: "channel",
-        },
-      }),
-    );
+    residents.register(TEST_CONVERSATION_ID, {
+      workingDir: "/sandbox",
+      workspaceTopLevelContext: "",
+      workspaceTopLevelDirty: false,
+      trustContext: { trustClass: "guardian", sourceChannel: "cadet" },
+      channelCapabilities: {
+        channel: "slack",
+        dashboardCapable: false,
+        supportsDynamicUi: false,
+        supportsVoiceInput: false,
+        chatType: "channel",
+      },
+    });
     const result = await applyRuntimeInjections(originalRun, {
       ...makeTurnContext(),
     });

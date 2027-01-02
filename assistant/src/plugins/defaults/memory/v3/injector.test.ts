@@ -62,16 +62,12 @@ import {
   useAnthropicRequests,
 } from "../../../../__tests__/helpers/anthropic-requests.js";
 import { seedConceptPage } from "../../../../__tests__/helpers/concept-pages.js";
+import { useConversationRegistry } from "../../../../__tests__/helpers/conversation-registry.js";
 import { jsonObjectSchema } from "../../../../__tests__/helpers/json-object-schema.js";
-import { asConversation } from "../../../../__tests__/helpers/mock-conversation.js";
 import { requireTextBlock } from "../../../../__tests__/helpers/require-text-block.js";
 import { setConfig } from "../../../../__tests__/helpers/set-config.js";
 import { useTestDatabases } from "../../../../__tests__/helpers/test-database.js";
 import { AssistantConfigSchema } from "../../../../config/schema.js";
-import {
-  deleteConversation,
-  setConversation,
-} from "../../../../daemon/conversation-registry.js";
 import { ensureMemoryV3SelectionsSchema } from "../../../../persistence/migrations/338-move-memory-v3-selections-to-memory-db.js";
 import { contentBlockArraySchema } from "../../../../providers/content-block-schema.js";
 import {
@@ -147,10 +143,11 @@ function configurePruning(prune?: {
 
 // The prune valve resolves the live conversation through the daemon registry.
 // The fixture and the registered conversation share the same message array.
+const residents = useConversationRegistry();
 const histories = new Map<string, Message[]>();
 function setHistory(id: string, messages: Message[]) {
   histories.set(id, messages);
-  setConversation(id, asConversation({ conversationId: id, messages }));
+  residents.register(id, { messages });
 }
 
 // Real orchestration is wired under the injectors' `observeTurn` seam: each
@@ -1195,9 +1192,6 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await flushPruneValveForTests();
-  for (const id of histories.keys()) {
-    deleteConversation(id);
-  }
 
   if (workspaceDir) {
     rmSync(workspaceDir, { recursive: true, force: true });
