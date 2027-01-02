@@ -6,6 +6,10 @@
  */
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../../__tests__/helpers/capture-broadcasts.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { credentialKey } from "../../security/credential-key.js";
 
@@ -17,8 +21,8 @@ import { credentialKey } from "../../security/credential-key.js";
 // Exposed as a `mock(...)` so individual tests can assert publish calls.
 const publishMock = mock(async () => {});
 const broadcastMessageMock = mock(() => {});
-setHubPublishOverrideForTesting(publishMock);
-setBroadcastOverrideForTesting(broadcastMessageMock);
+captureHubPublishes(publishMock);
+captureBroadcasts(broadcastMessageMock);
 
 const assistantKey = credentialKey("cadet", "assistant_api_key");
 const storedKeys = useMemorySecureKeys({ [assistantKey]: "key" });
@@ -65,10 +69,6 @@ getDb()
   .onConflictDoNothing()
   .run();
 
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../assistant-event-hub.js";
 import {
   closeInferenceProfileSession,
   listInferenceProfileSessionsWithRemaining,

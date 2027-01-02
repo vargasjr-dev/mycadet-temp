@@ -3,18 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import {
+  captureBroadcasts,
+  captureHubPublishes,
+} from "../__tests__/helpers/capture-broadcasts.js";
 import { getDb, resetDb } from "../persistence/db-connection.js";
 import { migrateNotificationInbox } from "../persistence/migrations/392-notification-inbox.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubPublishOverrideForTesting,
-} from "../runtime/assistant-event-hub.js";
 
 // ─── assistantEventHub mock ────────────────────────────────────────────
 const publishSpy = mock<(event: unknown) => Promise<void>>(async () => {});
 
-setBroadcastOverrideForTesting(() => {});
-setHubPublishOverrideForTesting(publishSpy);
+captureBroadcasts(() => {});
+captureHubPublishes(publishSpy);
 
 const { emitPostConnectNudge } = await import("./post-connect-feed.js");
 const { readNotificationInbox } = await import("./inbox-store.js");

@@ -9,9 +9,9 @@
 
 import { beforeEach, describe, expect, test } from "bun:test";
 
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import { setConfig } from "../../__tests__/helpers/set-config.js";
 import type { AssistantEvent } from "../../api/index.js";
-import { setBroadcastOverrideForTesting } from "../assistant-event-hub.js";
 
 // Keep the memory system off so addMessage skips indexing side effects.
 setConfig("memory", { enabled: false });
@@ -25,7 +25,7 @@ function completions(): AssistantEvent[] {
   return broadcastEvents.filter((e) => e.type === "message_complete");
 }
 
-setBroadcastOverrideForTesting((event: AssistantEvent) => {
+captureBroadcasts((event: AssistantEvent) => {
   broadcastEvents.push(event);
 });
 

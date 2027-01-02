@@ -59,6 +59,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import { captureLogs } from "../../__tests__/helpers/capture-logs.js";
 import { readInstallMeta } from "../../cli/lib/install-from-github.js";
 import type { InstalledPluginInfo } from "../../cli/lib/list-installed-plugins.js";
@@ -139,7 +140,7 @@ function active(name: string) {
 // originClientId? }` payload the publisher builds.
 const broadcastMessageSpy = mock((_msg: unknown): void => {});
 
-setBroadcastOverrideForTesting(broadcastMessageSpy);
+captureBroadcasts(broadcastMessageSpy);
 
 // Make the valid-slug source deterministic: the real `getLocalCategorySlugs`
 // reads the bundled YAML (absent in the test sandbox), so we pin it to the
@@ -180,7 +181,6 @@ const {
   pluginInspectResponseSchema,
   pluginUpgradeResponseSchema,
 }: typeof import("./plugins-routes.js") = await import("./plugins-routes.js");
-import { setBroadcastOverrideForTesting } from "../assistant-event-hub.js";
 import type { RouteDefinition, RouteHandlerArgs } from "./types.js";
 import { RouteResponse } from "./types.js";
 

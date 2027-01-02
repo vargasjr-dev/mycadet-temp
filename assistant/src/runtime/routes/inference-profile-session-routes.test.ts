@@ -7,11 +7,12 @@
  */
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { captureHubPublishes } from "../../__tests__/helpers/capture-broadcasts.js";
 import { useMemorySecureKeys } from "../../__tests__/helpers/secure-keys.js";
 import { credentialKey } from "../../security/credential-key.js";
 import { inferenceProfileSessionResponseSchema } from "./inference-profile-session-schema.js";
 
-setHubPublishOverrideForTesting(async () => {});
+captureHubPublishes(async () => {});
 
 // "balanced"/"cost-optimized" route through the Cadet Cloud connection, and
 // the open handler's availability guard judges that route for real. Stand in
@@ -34,7 +35,6 @@ import {
 } from "../../persistence/schema/conversations.js";
 import { providerConnections } from "../../persistence/schema/inference.js";
 import { conversationAssistantAttentionState } from "../../persistence/schema/notifications.js";
-import { setHubPublishOverrideForTesting } from "../assistant-event-hub.js";
 import {
   closeInferenceProfileSessionResponseSchema,
   listInferenceProfileSessionsResponseSchema,

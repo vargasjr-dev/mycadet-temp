@@ -1,11 +1,11 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { captureLogs } from "../__tests__/helpers/capture-logs.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import { SecretRequestEventSchema } from "../api/events/secret-request.js";
 import type { AssistantEvent } from "../api/index.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 import { getObjectProperty } from "../util/object.js";
 import { SecretPrompter } from "./secret-prompter.js";
@@ -21,13 +21,11 @@ captureLogs((level, args) => {
 
 // Capture broadcastMessage calls
 const broadcastedMessages: AssistantEvent[] = [];
-setBroadcastOverrideForTesting((msg: AssistantEvent) => {
+captureBroadcasts((msg: AssistantEvent) => {
   if (msg.type !== "sync_changed") {
     broadcastedMessages.push(msg);
   }
 });
-
-afterAll(() => setBroadcastOverrideForTesting());
 
 // Use a tiny timeout so the setTimeout branch fires quickly in tests
 setConfig("timeouts", { secretPromptTimeoutSec: 0.01 });

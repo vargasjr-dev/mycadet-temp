@@ -6,12 +6,12 @@ import { afterAll, afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
-import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
-  type BroadcastOverride,
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
+  captureBroadcasts,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import type { BroadcastOverride } from "../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 
 useWorkspaceDatabase();
@@ -33,14 +33,14 @@ let mockClientRegistry: Map<string, MockClient> = new Map();
 // check added in the host_transfer fix is exercised separately below.
 const TEST_PRINCIPAL = "test-user";
 
-setBroadcastOverrideForTesting((msg, _conversationId, options) => {
+captureBroadcasts((msg, _conversationId, options) => {
   if (msg.type === "interaction_resolved") {
     return;
   }
   sentMessages.push(msg);
   sentMessageOptions.push(options);
 });
-setHubClientsForTesting({
+useHubClients({
   getClientById: (clientId: string) => mockClientRegistry.get(clientId),
   getActorPrincipalIdForClient: (clientId: string) =>
     mockClientRegistry.get(clientId)?.actorPrincipalId,

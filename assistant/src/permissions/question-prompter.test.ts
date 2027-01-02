@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { captureBroadcasts } from "../__tests__/helpers/capture-broadcasts.js";
 import { setConfig } from "../__tests__/helpers/set-config.js";
 import type { QuestionRequestEvent } from "../api/events/question-request.js";
 import type { AssistantEvent } from "../api/index.js";
 import { initializeDb } from "../persistence/db-init.js";
-import { setBroadcastOverrideForTesting } from "../runtime/assistant-event-hub.js";
 import {
   clear as clearPendingInteractions,
   get as getPendingInteraction,
@@ -28,7 +28,7 @@ function seedQuestionTimeout(): void {
 }
 
 let _sentBuffer: AssistantEvent[] = [];
-setBroadcastOverrideForTesting((msg: AssistantEvent) => {
+captureBroadcasts((msg: AssistantEvent) => {
   if (msg.type === "question_request") {
     _sentBuffer.push(msg);
   }

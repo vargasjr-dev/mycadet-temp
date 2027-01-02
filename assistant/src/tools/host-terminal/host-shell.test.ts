@@ -8,13 +8,13 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { z } from "zod";
 
+import {
+  captureBroadcasts,
+  useHubClients,
+} from "../../__tests__/helpers/capture-broadcasts.js";
 import { waitFor } from "../../__tests__/helpers/wait-for.js";
 import { useWakeTurns } from "../../__tests__/helpers/wake-turns.js";
 import { HostBashProxy } from "../../daemon/host-bash-proxy.js";
-import {
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../../runtime/assistant-event-hub.js";
 import { buildShellInvocation } from "../../util/shell-invocation.js";
 import {
   MAX_OUTPUT_LENGTH,
@@ -38,8 +38,8 @@ const mockBroadcastMessage = mock((msg: Broadcast) => {
   broadcasts.push(msg);
 });
 
-setBroadcastOverrideForTesting(mockBroadcastMessage);
-setHubClientsForTesting({
+captureBroadcasts(mockBroadcastMessage);
+useHubClients({
   listClientsByCapability: () => [],
 });
 

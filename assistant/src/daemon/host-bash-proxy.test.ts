@@ -2,12 +2,12 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 
 import { z } from "zod";
 
-import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
 import {
-  type BroadcastOverride,
-  setBroadcastOverrideForTesting,
-  setHubClientsForTesting,
-} from "../runtime/assistant-event-hub.js";
+  captureBroadcasts,
+  useHubClients,
+} from "../__tests__/helpers/capture-broadcasts.js";
+import { useWorkspaceDatabase } from "../__tests__/helpers/workspace-database.js";
+import type { BroadcastOverride } from "../runtime/assistant-event-hub.js";
 import * as pendingInteractions from "../runtime/pending-interactions.js";
 
 useWorkspaceDatabase();
@@ -24,7 +24,7 @@ type MockClient = {
 let mockCapableClients: Array<MockClient> = [];
 let mockClientRegistry: Map<string, MockClient> = new Map();
 
-setBroadcastOverrideForTesting((msg, _conversationId, options) => {
+captureBroadcasts((msg, _conversationId, options) => {
   // `interaction_resolved` envelopes are emitted by the pending-interactions
   // tracker for every resolution. They are orthogonal to the host-proxy
   // wire messages these tests assert on, so swallow them here.
@@ -34,7 +34,7 @@ setBroadcastOverrideForTesting((msg, _conversationId, options) => {
   sentMessages.push(msg);
   sentMessageOptions.push(options);
 });
-setHubClientsForTesting({
+useHubClients({
   getClientById: (clientId: string) => mockClientRegistry.get(clientId),
   getActorPrincipalIdForClient: (clientId: string) =>
     mockClientRegistry.get(clientId)?.actorPrincipalId,

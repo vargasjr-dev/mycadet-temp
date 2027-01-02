@@ -1,17 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import { captureBroadcasts } from "../../__tests__/helpers/capture-broadcasts.js";
 import { getDb } from "../../persistence/db-connection.js";
 import { initializeDb } from "../../persistence/db-init.js";
 import {
@@ -19,7 +13,6 @@ import {
   conversations,
   messages,
 } from "../../persistence/schema/conversations.js";
-import { setBroadcastOverrideForTesting } from "../../runtime/assistant-event-hub.js";
 import type { RecordingStatus } from "../message-types/computer-use.js";
 import {
   __resetRecordingState,
@@ -51,7 +44,6 @@ afterEach(() => {
   rmSync(tempHome, { recursive: true, force: true });
   getDb().delete(attachments).run();
 });
-afterAll(() => setBroadcastOverrideForTesting());
 function createRecording(filename: string, size: number) {
   const path = join(recordingsDir, filename);
   writeFileSync(path, Buffer.alloc(size));
@@ -76,7 +68,7 @@ function storedAttachments() {
 }
 // Capture broadcastMessage calls
 const broadcastedMessages: Array<{ type: string; [k: string]: unknown }> = [];
-setBroadcastOverrideForTesting((msg) => {
+captureBroadcasts((msg) => {
   broadcastedMessages.push(msg);
 });
 
