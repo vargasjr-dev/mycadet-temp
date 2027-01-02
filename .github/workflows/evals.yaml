@@ -47,6 +47,14 @@ jobs:
           if (( $(free_bytes) < target )); then
             echo "::warning::Less than 20 GiB free. Docker may run out of space during a cold Qwen run."
           fi
+      - name: Test the released assistant without bootstrap templates
+        run: |
+          cd assistant/src/prompts/templates
+          docker build -t mycadet/mycadet-assistant:0.15.0 -f - . <<'DOCKERFILE'
+          FROM mycadet/mycadet-assistant:0.15.0
+          RUN rm /app/assistant/src/prompts/templates/BOOTSTRAP*.md
+          COPY SOUL.md /app/assistant/src/prompts/templates/SOUL.md
+          DOCKERFILE
       - name: Run scenarios
         id: trial
         timeout-minutes: 55
